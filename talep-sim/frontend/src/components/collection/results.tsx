@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { ColorStrip, ColorsTab, ColorTable } from "./colors";
 import { AudienceChip } from "@/components/audience-card";
 import { AuditCard } from "@/components/audit-card";
+import { gitIstegiDinle } from "@/lib/asistan-api";
 
 import { Chart as ReactECharts } from "@/components/ui/chart";
 
@@ -89,9 +90,16 @@ export function CollectionResults({ base }: { base: CollectionResult }) {
     || scenario.allocation_objective || Object.keys(scenario.decisions ?? {}).length
     || scenario.color_min_qty != null || scenario.color_mix != null || Object.keys(scenario.color_decisions ?? {}).length);
   const indep = base.kind === "bagimsiz";
-  const tabs = TABS.filter((t) => !(indep && t === "Vitrin") && !(t === "Renkler" && !base.color_plan));
+  const tabs = useMemo(() => TABS.filter((t) => !(indep && t === "Vitrin") && !(t === "Renkler" && !base.color_plan)), [indep, base.color_plan]);
 
   useEffect(() => { setRes(base); setScenario({}); setView("genel"); }, [base]);
+  // Asistanın "ekrana git" isteği: sekmeyi ve (varsa) bölgeyi aç
+  useEffect(() => gitIstegiDinle((g) => {
+    const t = tabs.find((x) => x === g.sekme);
+    if (t) setTab(t);
+    if (g.bolge && base.regions.includes(g.bolge)) setView(g.bolge);
+    if (t || g.bolge) setTimeout(() => document.getElementById("sonuc-sekmeleri")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  }), [tabs, base.regions]);
   const one = view !== "genel" && base.regions.includes(view) ? view : null;
   useEffect(() => {
     if (!active) { setRes(base); return; }
@@ -163,7 +171,7 @@ export function CollectionResults({ base }: { base: CollectionResult }) {
         {error && <div className="text-sm text-rose-600">{error}</div>}
         <AuditCard key={`${res.denetim?.durum}-${res.denetim?.bulgular.length}`} rapor={res.denetim}
           names={Object.fromEntries(res.items.map((i) => [i.sku, i.name]))} reportUrl={active ? undefined : auditReportUrl(res.collection_id)} />
-        <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg bg-secondary p-1" role="tablist">
+        <div id="sonuc-sekmeleri" className="flex scroll-mt-16 w-fit max-w-full flex-wrap gap-1 rounded-lg bg-secondary p-1" role="tablist">
           {tabs.map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
               className={cn("rounded-md px-3 py-1.5 text-sm font-medium transition-all",

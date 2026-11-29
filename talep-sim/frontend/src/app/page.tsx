@@ -29,6 +29,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { BOLUM_SEKME } from "@/lib/bolumler";
 import { itemPrediction, type CollectionContext } from "@/lib/collection-api";
+import { useAsistanBaglam } from "@/components/asistan/asistan";
+import { gitIstegiDinle } from "@/lib/asistan-api";
 import { predictStream, REGIONS, resumeRun, savedRun, type StreamHandlers, TIER_LABEL, try_, usd, type BrandProfile, type PredictionResponse, type RegionCode } from "@/lib/api";
 
 export default function Dashboard() {
@@ -105,6 +107,15 @@ export default function Dashboard() {
       .catch((err) => setError(err instanceof Error ? err.message : String(err)))
       .finally(() => { setLoading(false); setProgress(null); });
   }, []);
+
+  // Asistan: ekrandaki sonucu okur; "ekrana git" isteğinde bölgeyi seçip ilgili sekmeyi açar ve bölüme kaydırır
+  useAsistanBaglam({ tur: "tekli", sonuc: result ?? undefined });
+  useEffect(() => gitIstegiDinle((g) => {
+    if (!result) return !g.bolum; // sonuç yokken bölüm isteği bekletilir
+    const bolge = result.regional_breakdown.find((r) => r.region === g.bolge)?.region;
+    if (bolge) setChartRegion(bolge as RegionCode);
+    if (g.bolum) bolumeGit(g.bolum);
+  }), [result, bolumeGit]);
 
   // Koleksiyon ekranından "Tekli ürün ekranında ayrıntı" ile gelindiyse kayıtlı sonucu göster
   const [fromCollection, setFromCollection] = useState<string | null>(null);
