@@ -27,6 +27,8 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { itemPrediction, type CollectionContext } from "@/lib/collection-api";
+import { useAsistanBaglam } from "@/components/asistan/asistan";
+import { gitIstegiDinle } from "@/lib/asistan-api";
 import { predictStream, REGIONS, resumeRun, savedRun, type StreamHandlers, TIER_LABEL, try_, usd, type BrandProfile, type PredictionResponse, type RegionCode } from "@/lib/api";
 
 function demandTone(score: number) {
@@ -98,6 +100,15 @@ export default function Dashboard() {
       .catch((err) => setError(err instanceof Error ? err.message : String(err)))
       .finally(() => { setLoading(false); setProgress(null); });
   }, []);
+
+  // Asistan: ekrandaki sonucu okur; "ekrana git" isteğinde bölgeyi seçip ilgili bölüme kaydırır
+  useAsistanBaglam({ tur: "tekli", sonuc: result ?? undefined });
+  useEffect(() => gitIstegiDinle((g) => {
+    if (!result) return !g.bolum; // sonuç yokken bölüm isteği bekletilir
+    const bolge = result.regional_breakdown.find((r) => r.region === g.bolge)?.region;
+    if (bolge) setChartRegion(bolge as RegionCode);
+    if (g.bolum) setTimeout(() => document.getElementById(g.bolum!)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  }), [result]);
 
   // Koleksiyon ekranından "Tekli ürün ekranında ayrıntı" ile gelindiyse kayıtlı sonucu göster
   const [fromCollection, setFromCollection] = useState<string | null>(null);
@@ -383,8 +394,8 @@ export default function Dashboard() {
                 )}
               </div>
             )}
-            <SummaryCard result={result} productName={productName} />
-            <AuditCard rapor={result.denetim} />
+            <div id="ozet" className="scroll-mt-16"><SummaryCard result={result} productName={productName} /></div>
+            <div id="denetim" className="scroll-mt-16"><AuditCard rapor={result.denetim} /></div>
             <AudienceCard result={result} />
 
             {result.failed_regions.length > 0 && (
@@ -445,7 +456,7 @@ export default function Dashboard() {
               ))}
             </div>
 
-            <Card>
+            <Card id="fiyat" className="scroll-mt-16">
               <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
                 <div>
                   <CardTitle>Optimal Fiyat (Van Westendorp)</CardTitle>
@@ -469,7 +480,7 @@ export default function Dashboard() {
             </Card>
 
             {chartRow?.forecast && (
-              <Card>
+              <Card id="satis" className="scroll-mt-16">
                 <CardHeader>
                   <CardTitle>30 / 60 / 90 / 120 gün satış potansiyeli ({chartRow.region})</CardTitle>
                   <CardDescription>Üretim miktarıyla sınırlı; talep skoru ve fiyat kabulü ajanlardan, kitle ve dönüşüm varsayımdır.</CardDescription>
@@ -479,7 +490,7 @@ export default function Dashboard() {
             )}
 
             {chartRow?.price_plan && (
-              <Card>
+              <Card id="fiyat-plani" className="scroll-mt-16">
                 <CardHeader>
                   <CardTitle>Fiyat senaryoları: lansman, ilk kampanya sonrası, stok eritme ({chartRow.region})</CardTitle>
                   <CardDescription>Fiyat kabulü ajan eğrisinden; aşama süreleri varsayım.</CardDescription>
@@ -489,7 +500,7 @@ export default function Dashboard() {
             )}
 
             {(chartRow?.campaigns?.length ?? 0) > 0 && chartRow && (
-              <Card>
+              <Card id="kampanya" className="scroll-mt-16">
                 <CardHeader>
                   <CardTitle>Kampanya senaryoları ({chartRow.region})</CardTitle>
                   <CardDescription>Hedefe göre bu bölgenin müşterisine uygun yapı: stok eritme, satışı artırma ya da rakibe karşı konum koruma.</CardDescription>
@@ -499,7 +510,7 @@ export default function Dashboard() {
             )}
 
             {chartRow && (chartRow.break_even || chartRow.confidence) && (
-              <Card>
+              <Card id="guven" className="scroll-mt-16">
                 <CardHeader>
                   <CardTitle>Güvenilirlik ve ek analizler ({chartRow.region})</CardTitle>
                   <CardDescription>Güven düzeyi, başa baş noktası, fiyat/maliyet duyarlılığı, beden dağılımı, mevsim uyumu.</CardDescription>
@@ -509,7 +520,7 @@ export default function Dashboard() {
             )}
 
             {chartRow?.returns && (
-              <Card>
+              <Card id="iade" className="scroll-mt-16">
                 <CardHeader>
                   <CardTitle>İade oranı tahmini ({chartRow.region})</CardTitle>
                   <CardDescription>Kalıp, kumaş, kesim ve bölge iade kültürüne göre; kural tabanlı varsayım.</CardDescription>
@@ -541,7 +552,7 @@ export default function Dashboard() {
               </Card>
             )}
 
-            <Card>
+            <Card id="dagitim" className="scroll-mt-16">
               <CardHeader>
                 <CardTitle>Önerilen Üretim Adedi</CardTitle>
                 <CardDescription>Bütçe, talep skoru × birim kâr ağırlığıyla dağıtıldı.</CardDescription>

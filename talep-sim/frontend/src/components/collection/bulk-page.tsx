@@ -12,6 +12,7 @@ import {
   deleteCollection, getCollection, getResult, listCollections,
   type Collection, type CollectionListRow, type CollectionResult, type Kind,
 } from "@/lib/collection-api";
+import { useAsistanBaglam } from "@/components/asistan/asistan";
 
 const TEXT: Record<Kind, { title: string; desc: string; pick: string; fresh: string }> = {
   koleksiyon: {
@@ -39,6 +40,8 @@ export function BulkPage({ kind }: { kind: Kind }) {
   const [col, setCol] = useState<Collection | null>(null);
   const [result, setResult] = useState<CollectionResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Asistan: açık listenin sonucu sunucudan okunur (yalnızca kimlik gönderilir)
+  useAsistanBaglam({ tur: kind === "koleksiyon" ? "koleksiyon" : "toplu", cid: result ? col?.id : undefined });
 
   const open = useCallback(async (id: string | null) => {
     setError(null);

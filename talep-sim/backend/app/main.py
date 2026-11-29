@@ -482,3 +482,7 @@ app.include_router(mall_router)
 from .denetim.routes import router as denetim_router  # noqa: E402
 
 app.include_router(denetim_router)
+
+from .asistan.routes import router as asistan_router  # noqa: E402
+
+app.include_router(asistan_router)

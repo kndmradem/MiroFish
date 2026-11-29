@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { ModeTabs } from "@/components/mode-tabs";
+import { AsistanProvider } from "@/components/asistan/asistan";
 
 export const metadata: Metadata = {
   title: "Talep Simülasyonu",
@@ -15,8 +16,10 @@ export default function RootLayout({
   return (
     <html lang="tr">
       <body className="antialiased">
-        <ModeTabs />
-        {children}
+        <AsistanProvider>
+          <ModeTabs />
+          {children}
+        </AsistanProvider>
       </body>
     </html>
   );

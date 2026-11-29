@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { ColorStrip, ColorsTab, ColorTable } from "./colors";
 import { AudienceChip } from "@/components/audience-card";
 import { AuditCard } from "@/components/audit-card";
+import { gitIstegiDinle } from "@/lib/asistan-api";
 
 const ReactECharts = dynamic(() => import("echarts-for-react"), { ssr: false });
 
@@ -79,9 +80,16 @@ export function CollectionResults({ base }: { base: CollectionResult }) {
     || scenario.allocation_objective || Object.keys(scenario.decisions ?? {}).length
     || scenario.color_min_qty != null || scenario.color_mix != null || Object.keys(scenario.color_decisions ?? {}).length);
   const indep = base.kind === "bagimsiz";
-  const tabs = TABS.filter((t) => !(indep && t === "Vitrin") && !(t === "Renkler" && !base.color_plan));
+  const tabs = useMemo(() => TABS.filter((t) => !(indep && t === "Vitrin") && !(t === "Renkler" && !base.color_plan)), [indep, base.color_plan]);
 
   useEffect(() => { setRes(base); setScenario({}); setView("genel"); }, [base]);
+  // Asistanın "ekrana git" isteği: sekmeyi ve (varsa) bölgeyi aç
+  useEffect(() => gitIstegiDinle((g) => {
+    const t = tabs.find((x) => x === g.sekme);
+    if (t) setTab(t);
+    if (g.bolge && base.regions.includes(g.bolge)) setView(g.bolge);
+    if (t || g.bolge) setTimeout(() => document.getElementById("sonuc-sekmeleri")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  }), [tabs, base.regions]);
   const one = view !== "genel" && base.regions.includes(view) ? view : null;
   useEffect(() => {
     if (!active) { setRes(base); return; }
@@ -153,7 +161,7 @@ export function CollectionResults({ base }: { base: CollectionResult }) {
         {error && <div className="text-sm text-rose-600">{error}</div>}
         <AuditCard key={`${res.denetim?.durum}-${res.denetim?.bulgular.length}`} rapor={res.denetim}
           names={Object.fromEntries(res.items.map((i) => [i.sku, i.name]))} reportUrl={active ? undefined : auditReportUrl(res.collection_id)} />
-        <div className="flex flex-wrap gap-1 border-b">
+        <div id="sonuc-sekmeleri" className="flex scroll-mt-16 flex-wrap gap-1 border-b">
           {tabs.map((t) => (
             <button key={t} onClick={() => setTab(t)}
               className={cn("-mb-px border-b-2 px-3 py-1.5 text-sm", tab === t ? "border-primary font-medium" : "border-transparent text-muted-foreground")}>{t}</button>
