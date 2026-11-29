@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { MallCard } from "@/components/mall-card";
 import { estimateNewStore, fetchLocations, type LocationProfile, type NewStoreCandidate, type NewStoreEstimate } from "@/lib/api";
 
 const usd0 = (v: number) => `$${Math.round(v).toLocaleString("tr-TR")}`;
@@ -46,9 +47,10 @@ export default function NewStorePage() {
 
   const noOwn = result && (result.own_data === "yok" || result.own_data === "bölge");
   return (
-    <main className="mx-auto grid max-w-5xl gap-4 p-4">
-      <div>
-        <h1 className="text-xl font-semibold">Yeni bölgede mağaza öngörüsü</h1>
+    <main className="mx-auto grid max-w-5xl gap-5 p-4 md:p-8">
+      <div className="grid gap-1">
+        <p className="text-xs font-medium tracking-wide text-primary uppercase">Yeni mağaza</p>
+        <h1 className="text-2xl font-semibold tracking-tight">Yeni bölgede mağaza öngörüsü</h1>
         <p className="text-sm text-muted-foreground">
           Aday lokasyonun dış verisi, mevcut mağazalarının satışıyla eşleştirilir. Sonuç bir benzerlik tahminidir, ölçülmüş satış değildir.{" "}
           <Link className="underline" href="/">Talep simülasyonuna dön</Link>
@@ -90,18 +92,34 @@ export default function NewStorePage() {
           </div>
         </CardContent>
       </Card>
+      {cand.lokasyon_tipi === "avm" && <MallCard ulke={cand.ulke} sehir={cand.sehir} />}
       {error && <p className="rounded-md border border-red-500/40 bg-red-500/10 p-2 text-sm">{error}</p>}
       {result && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">
-              Yıllık ciro tahmini: {usd0(result.low_usd)} – {usd0(result.high_usd)}
-            </CardTitle>
-            <CardDescription>
-              Orta değer {usd0(result.annual_revenue_usd)} (m² başı {usd0(result.per_sqm_usd)}). Aralığın tamamı birlikte okunmalı.
-            </CardDescription>
+            <CardTitle className="text-base">Öngörü: {cand.sehir} · {cand.lokasyon_tipi.toUpperCase()} · {cand.metrekare} m²</CardTitle>
+            <CardDescription>Aralığın tamamı birlikte okunmalı; orta değer tek başına hedef değildir.</CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-3 text-sm">
+          <CardContent className="grid gap-4 text-sm">
+            <div className="grid gap-3 sm:grid-cols-3">
+              {[
+                ["Yıllık ciro aralığı", `${usd0(result.low_usd)} – ${usd0(result.high_usd)}`, "düşük – yüksek"],
+                ["Orta değer", usd0(result.annual_revenue_usd), "benzer mağazalardan"],
+                ["m² başı ciro", usd0(result.per_sqm_usd), "yıllık, orta değer"],
+              ].map(([l, v, sub]) => (
+                <div key={l} className="grid grid-rows-[1rem_2rem_1rem] gap-1 rounded-lg border bg-card px-4 py-3">
+                  <span className="truncate text-xs text-muted-foreground">{l}</span>
+                  <span className="text-2xl leading-8 font-semibold tracking-tight whitespace-nowrap tabular-nums">{v}</span>
+                  <span className="truncate text-xs text-muted-foreground">{sub}</span>
+                </div>
+              ))}
+            </div>
+            {result.synthetic_data && (
+              <p className="rounded-lg border-2 border-red-600 bg-red-500/10 p-3 font-semibold text-red-700 dark:text-red-400">
+                SENTETİK ÖRNEK VERİ: Bu sonuç uydurma deneme mağazalarından (ORNEK-*) hesaplandı, gerçek ERP satışı değildir.
+                Yalnızca ekranı denemek içindir; müşteriye gerçek sonuç olarak gösterilmemeli.
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
               <Badge variant={result.confidence === "düşük" ? "destructive" : "secondary"}>Güven: {result.confidence}</Badge>
               <Badge variant={noOwn ? "destructive" : "outline"}>{OWN_LABEL[result.own_data]}</Badge>

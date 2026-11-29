@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Loader2, Sparkles } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, Loader2, Sparkles } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -76,7 +76,7 @@ export function BrandPanel({ brand, notes, profile, onBrand, onNotes, onProfile 
             Profil çıkar
           </Button>
         </div>
-        <Textarea rows={2} value={notes} onChange={(e) => { onNotes(e.target.value); onProfile(null); }}
+        <KatlanirMetin value={notes} onChange={(v) => { onNotes(v); onProfile(null); }}
           placeholder="İsteğe bağlı marka notları (müşteri kitlesi, fiyat bandı, konumlandırma…)" />
         {!profile && (
           <p className="text-xs text-muted-foreground">
@@ -91,7 +91,7 @@ export function BrandPanel({ brand, notes, profile, onBrand, onNotes, onProfile 
           <SourceBadge profile={profile} />
           <div className="grid gap-1">
             <Label className="text-xs">Konumlandırma</Label>
-            <Textarea rows={2} value={profile.positioning} onChange={(e) => edit({ positioning: e.target.value })} />
+            <KatlanirMetin value={profile.positioning} onChange={(v) => edit({ positioning: v })} />
           </div>
           <div className="grid gap-1">
             <Label className="text-xs">Tipik müşteri</Label>
@@ -139,6 +139,24 @@ export function BrandPanel({ brand, notes, profile, onBrand, onNotes, onProfile 
             </div>
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Uzun metin (ör. firma tanıtımı) kutuyu sayfa boyu uzatmasın: kapalıyken birkaç satır görünür, "Tamamını göster" ile açılır. */
+function KatlanirMetin({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
+  const [acik, setAcik] = useState(false);
+  const uzun = value.length > 240 || value.split("\n").length > 4;
+  return (
+    <div className="grid gap-1">
+      <Textarea rows={2} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)}
+        className={uzun && !acik ? "max-h-28 overflow-y-auto" : undefined} />
+      {uzun && (
+        <button type="button" onClick={() => setAcik(!acik)}
+          className="flex items-center gap-1 justify-self-start text-xs text-muted-foreground hover:text-foreground">
+          {acik ? <><ChevronUp className="size-3" /> Daralt</> : <><ChevronDown className="size-3" /> Tamamını göster ({value.length.toLocaleString("tr-TR")} karakter)</>}
+        </button>
       )}
     </div>
   );

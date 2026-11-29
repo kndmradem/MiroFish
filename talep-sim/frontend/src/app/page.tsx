@@ -2,20 +2,23 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ImageIcon, Loader2 } from "lucide-react";
+import { Calculator, ChevronDown, Sparkles, ImageIcon, LayoutDashboard, Loader2, Megaphone, ShieldCheck, Tag, TrendingUp } from "lucide-react";
 
 import { BrandPanel, SourceBadge } from "@/components/brand-panel";
 import { applyProgress, initialProgress, ProgressPanel, type ProgressState } from "@/components/progress-panel";
 import { AllocationCard } from "@/components/allocation-card";
 import { ExtrasCard } from "@/components/extras-card";
 import { SummaryCard } from "@/components/summary-card";
+import { AuditCard } from "@/components/audit-card";
+import { AUDIENCE_OPTIONS, AudienceCard } from "@/components/audience-card";
 import { CampaignsCard, PricePlanCard } from "@/components/scenarios-card";
 import { ForecastCard } from "@/components/forecast-card";
 import { ReturnsCard } from "@/components/returns-card";
-import { PriceZones } from "@/components/price-zones";
 import { RawAnswers } from "@/components/raw-answers";
-import { VanWestendorpChart } from "@/components/price-chart";
+import { PriceOverview } from "@/components/price-overview";
 import { Badge } from "@/components/ui/badge";
+import { RegionOverview } from "@/components/region-overview";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,14 +27,11 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { BOLUM_SEKME } from "@/lib/bolumler";
 import { itemPrediction, type CollectionContext } from "@/lib/collection-api";
+import { useAsistanBaglam } from "@/components/asistan/asistan";
+import { gitIstegiDinle } from "@/lib/asistan-api";
 import { predictStream, REGIONS, resumeRun, savedRun, type StreamHandlers, TIER_LABEL, try_, usd, type BrandProfile, type PredictionResponse, type RegionCode } from "@/lib/api";
-
-function demandTone(score: number) {
-  if (score >= 70) return "text-green-600";
-  if (score >= 40) return "text-amber-600";
-  return "text-red-600";
-}
 
 export default function Dashboard() {
   const [productName, setProductName] = useState("Kışlık Oversize Yün Kaban");
@@ -53,6 +53,7 @@ export default function Dashboard() {
   const [regions, setRegions] = useState<RegionCode[]>(["EU", "MENA", "CIS"]);
   const [image, setImage] = useState<{ name: string; dataUrl: string } | null>(null);
   const [objective, setObjective] = useState<"balanced" | "profit" | "blended">("balanced");
+  const [targetAudience, setTargetAudience] = useState("");
   const [resetWorld, setResetWorld] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -60,6 +61,17 @@ export default function Dashboard() {
   const [progress, setProgress] = useState<ProgressState | null>(null);
   const [result, setResult] = useState<PredictionResponse | null>(null);
   const [chartRegion, setChartRegion] = useState<RegionCode | null>(null);
+  // Sonuç sekmeleri. Bölüm kimlikleri (ozet, fiyat, satis...) sabit: başka bileşenler "şu bölüme git" diyebilsin diye.
+  const [tab, setTab] = useState("ozet");
+  const bolumeGit = useCallback((id: string) => {
+    const sekme = BOLUM_SEKME[id];
+    if (sekme) setTab(sekme);
+    setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+  }, []);
+  useEffect(() => {
+    const h = window.location.hash.slice(1);
+    if (result && h in BOLUM_SEKME) bolumeGit(h);
+  }, [result, bolumeGit]);
 
   const readFile = useCallback((file: File | undefined) => {
     if (!file || !file.type.startsWith("image/")) return;
@@ -96,6 +108,15 @@ export default function Dashboard() {
       .finally(() => { setLoading(false); setProgress(null); });
   }, []);
 
+  // Asistan: ekrandaki sonucu okur; "ekrana git" isteğinde bölgeyi seçip ilgili sekmeyi açar ve bölüme kaydırır
+  useAsistanBaglam({ tur: "tekli", sonuc: result ?? undefined });
+  useEffect(() => gitIstegiDinle((g) => {
+    if (!result) return !g.bolum; // sonuç yokken bölüm isteği bekletilir
+    const bolge = result.regional_breakdown.find((r) => r.region === g.bolge)?.region;
+    if (bolge) setChartRegion(bolge as RegionCode);
+    if (g.bolum) bolumeGit(g.bolum);
+  }), [result, bolumeGit]);
+
   // Koleksiyon ekranından "Tekli ürün ekranında ayrıntı" ile gelindiyse kayıtlı sonucu göster
   const [fromCollection, setFromCollection] = useState<string | null>(null);
   const [collectionCtx, setCollectionCtx] = useState<CollectionContext | null>(null);
@@ -108,6 +129,7 @@ export default function Dashboard() {
         setResult(res);
         setProductName(String(res.product_card?.product_name ?? sku));
         if (res.brand_profile) setProfile(res.brand_profile);
+        if (res.target_audience?.source === "kullanıcı girdisi") setTargetAudience(res.target_audience.raw || res.target_audience.label.toLowerCase());
         setChartRegion((res.regional_breakdown[0]?.region as RegionCode) ?? null);
         setFromCollection(`${sku} (koleksiyon ${cid})`);
         setCollectionCtx(res.collection_context ?? null);
@@ -151,6 +173,7 @@ export default function Dashboard() {
         usd_try_rate: regions.includes("TR") && Number(usdTry) > 0 ? Number(usdTry) : undefined,
         reset_world: resetWorld || undefined,
         allocation_objective: objective,
+        target_audience: targetAudience || undefined,
       }, handlers(regions));
       setResetWorld(false);
       if (res.brand_profile) setProfile(res.brand_profile);
@@ -170,7 +193,7 @@ export default function Dashboard() {
     <main className="mx-auto grid max-w-7xl gap-6 p-4 md:p-8 lg:grid-cols-[380px_1fr]">
       <Card className="h-fit">
         <CardHeader>
-          <CardTitle>Ürün Girdisi</CardTitle>
+          <CardTitle className="text-lg">Ürün bilgileri</CardTitle>
           <CardDescription>
             Tasarımı ve maliyetleri gir, bölgesel talebi simüle et.{" "}
             <Link className="underline" href="/yeni-magaza">Yeni mağaza öngörüsü</Link>
@@ -202,6 +225,16 @@ export default function Dashboard() {
             <div className="grid gap-2">
               <Label htmlFor="name">Ürün adı</Label>
               <Input id="name" value={productName} onChange={(e) => setProductName(e.target.value)} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="target-audience">Hedef kitle</Label>
+              <select id="target-audience" value={targetAudience} onChange={(e) => setTargetAudience(e.target.value)}
+                className="h-9 rounded-md border bg-transparent px-2 text-sm">
+                {AUDIENCE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                Kime sorulacağını belirler. Boş bırakılırsa ürün adından tahmin edilir.
+              </p>
             </div>
             <BrandPanel brand={brand} notes={brandNotes} profile={profile}
               onBrand={setBrand} onNotes={setBrandNotes} onProfile={setProfile} />
@@ -240,9 +273,31 @@ export default function Dashboard() {
                 </p>
               </div>
             )}
-            <details className="rounded-md border p-3 text-sm">
-              <summary className="cursor-pointer font-medium">Varsayımlar (iade, satış, rakip)</summary>
+            <details className="group rounded-lg border bg-surface/50 p-3 text-sm">
+              <summary className="flex cursor-pointer list-none items-center justify-between font-medium">
+                <span>Gelişmiş ayarlar <span className="font-normal text-muted-foreground">(isteğe bağlı)</span></span>
+                <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
+              </summary>
               <div className="mt-3 grid gap-3">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="objective">Üretim dağıtım hedefi</Label>
+                  <select id="objective" value={objective} onChange={(e) => setObjective(e.target.value as typeof objective)}
+                    className="h-9 rounded-md border bg-transparent px-2 text-sm">
+                    <option value="balanced">Dengeli: satış hızı, stok kalmasın (önerilen)</option>
+                    <option value="blended">Karışık: dengeli + kâr</option>
+                    <option value="profit">Kâr ağırlıklı: talep × birim kâr</option>
+                  </select>
+                </div>
+                <label className="flex items-start gap-2 rounded-md border p-3 text-sm">
+                  <Checkbox checked={resetWorld} onCheckedChange={(v) => setResetWorld(v === true)} className="mt-0.5" />
+                  <span>
+                    <span className="font-medium">Dünyayı sıfırla ve baştan kur</span>
+                    <span className="block text-xs text-muted-foreground">
+                      Seçili bölgelerin önbellekteki tüm MiroFish dünyalarını (her hedef kitle için ayrı) siler; ajanlar güncel profil ve
+                      promptlarla sıfırdan kurulur (yerel modelde 10-30 dk). Yalnızca bir sonraki koşuda uygulanır.
+                    </span>
+                  </span>
+                </label>
                 <div className="grid gap-1.5">
                   <Label htmlFor="channel">Satış kanalı</Label>
                   <select id="channel" value={channel} onChange={(e) => setChannel(e.target.value as "online" | "store")}
@@ -313,26 +368,7 @@ export default function Dashboard() {
                 </div>
               </div>
             </details>
-            <div className="grid gap-1.5">
-              <Label htmlFor="objective">Üretim dağıtım hedefi</Label>
-              <select id="objective" value={objective} onChange={(e) => setObjective(e.target.value as typeof objective)}
-                className="h-9 rounded-md border bg-transparent px-2 text-sm">
-                <option value="balanced">Dengeli: satış hızı, stok kalmasın (önerilen)</option>
-                <option value="blended">Karışık: dengeli + kâr</option>
-                <option value="profit">Kâr ağırlıklı: talep × birim kâr</option>
-              </select>
-            </div>
-            <label className="flex items-start gap-2 rounded-md border p-3 text-sm">
-              <Checkbox checked={resetWorld} onCheckedChange={(v) => setResetWorld(v === true)} className="mt-0.5" />
-              <span>
-                <span className="font-medium">Dünyayı sıfırla ve baştan kur</span>
-                <span className="block text-xs text-muted-foreground">
-                  Seçili bölgelerin önbellekteki MiroFish dünyasını ve Zep grafiğini siler; ajanlar güncel profil ve
-                  promptlarla sıfırdan kurulur (yerel modelde 10-30 dk). Yalnızca bir sonraki koşuda uygulanır.
-                </span>
-              </span>
-            </label>
-            <Button type="submit" disabled={!canSubmit || loading}>
+            <Button type="submit" size="lg" disabled={!canSubmit || loading}>
               {loading && <Loader2 className="animate-spin" />}
               {loading ? "Ajanlar değerlendiriyor…" : "Simülasyonu çalıştır"}
             </Button>
@@ -347,8 +383,12 @@ export default function Dashboard() {
         {loading && progress && <ProgressPanel progress={progress} />}
         {!result ? (
           loading ? null : (
-            <Card className="grid min-h-64 place-items-center text-muted-foreground">
-              <p className="p-6 text-center text-sm">Sonuçlar burada görünecek.</p>
+            <Card className="grid min-h-96 place-items-center border-dashed bg-transparent shadow-none">
+              <div className="grid max-w-sm justify-items-center gap-3 p-6 text-center">
+                <span className="grid size-12 place-items-center rounded-full bg-accent text-primary"><Sparkles className="size-5" /></span>
+                <p className="font-medium">Sonuçlar burada görünecek</p>
+                <p className="text-sm text-muted-foreground">Soldan ürün görselini ve bilgilerini girip “Simülasyonu çalıştır”a basın. Her bölge için talep, fiyat ve üretim adedi gelir.</p>
+              </div>
             </Card>
           )
         ) : (
@@ -367,8 +407,16 @@ export default function Dashboard() {
                 )}
               </div>
             )}
-            <SummaryCard result={result} productName={productName} />
-
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="grid gap-1">
+                <p className="text-xs font-medium tracking-wide text-primary uppercase">Simülasyon sonucu</p>
+                <h1 className="text-2xl font-semibold tracking-tight">{productName}</h1>
+                <p className="text-sm text-muted-foreground">
+                  {result.regional_breakdown.length} bölge · toplam üretim {result.total_produced_qty.toLocaleString("tr-TR")} adet
+                  {result.brand_profile ? ` · marka: ${result.brand_profile.name}` : ""}
+                </p>
+              </div>
+            </div>
             {result.failed_regions.length > 0 && (
               <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
                 <p className="font-medium">
@@ -389,234 +437,235 @@ export default function Dashboard() {
                 durdurup <code>uvicorn</code> komutunu yeniden çalıştır.
               </p>
             )}
+            <RegionOverview result={result} active={chartRegion} onSelect={setChartRegion} />
+            <div id="denetim" className="scroll-mt-16"><AuditCard rapor={result.denetim} /></div>
 
-            {result.brand_profile && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Marka profili: {result.brand_profile.name}</CardTitle>
-                  <CardDescription>
-                    {TIER_LABEL[result.brand_profile.price_tier]} segment · tipik fiyat çarpanı {result.brand_profile.price_multiple}× ·
-                    tipik marj %{result.brand_profile.margin_norm_pct} · çekim gücü {result.brand_profile.brand_pull}/100
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="grid gap-3 text-sm">
-                  <SourceBadge profile={result.brand_profile} />
-                  {result.brand_profile.positioning && <p>{result.brand_profile.positioning}</p>}
-                  {result.brand_profile.typical_customer && (
-                    <p className="text-muted-foreground">Tipik müşteri: {result.brand_profile.typical_customer}</p>
-                  )}
-                </CardContent>
-              </Card>
-            )}
+            <Tabs value={tab} onValueChange={setTab} className="gap-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <TabsList>
+                  <TabsTrigger value="ozet"><LayoutDashboard />Özet</TabsTrigger>
+                  <TabsTrigger value="fiyat"><Tag />Fiyat</TabsTrigger>
+                  <TabsTrigger value="satis"><TrendingUp />Satış ve üretim</TabsTrigger>
+                  <TabsTrigger value="kampanya"><Megaphone />Kampanya</TabsTrigger>
+                  <TabsTrigger value="risk"><ShieldCheck />Risk ve güven</TabsTrigger>
+                  <TabsTrigger value="hesap"><Calculator />Nasıl hesaplandı</TabsTrigger>
+                </TabsList>
+                <div className="flex items-center gap-1 rounded-lg bg-secondary p-1 text-sm">
+                  <span className="px-2 text-xs text-muted-foreground">Bölge</span>
+                  {result.regional_breakdown.map((r) => (
+                    <button key={r.region} type="button" onClick={() => setChartRegion(r.region)}
+                      className={cn("rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                        r.region === chartRegion ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+                      {r.region}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
-              {result.regional_breakdown.map((r) => (
-                <Card key={r.region} className="gap-2 py-4">
-                  <CardHeader className="px-4">
-                    <CardDescription>{REGIONS.find((x) => x.code === r.region)?.label}</CardDescription>
-                    <CardTitle className={cn("text-4xl tabular-nums", demandTone(r.demand_score_100))}>
-                      {r.demand_score_100}
-                      <span className="ml-1 text-sm font-normal text-muted-foreground">/ 100</span>
-                    </CardTitle>
+              <TabsContent value="ozet">
+                <div id="ozet" className="scroll-mt-16"><SummaryCard result={result} productName={productName} /></div>
+                {(result.recommendations ?? []).length > 0 && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Öneriler</CardTitle>
+                    <CardDescription>
+                      Bu çalıştırmanın sayılarına ve marka profiline göre üretildi; her önerinin dayanağı yanında yazıyor.
+                    </CardDescription>
                   </CardHeader>
-                  <CardContent className="px-4 text-xs text-muted-foreground">
-                    Talep endeksi
-                    {r.local_price && <div className="mt-1 font-medium text-foreground">{try_(r.local_price)} / {usd(r.optimal_sale_price)}</div>}
+                  <CardContent className="grid gap-3">
+                    {(result.recommendations ?? []).map((r, i) => (
+                      <div key={i} className="grid gap-1 rounded-md border p-3 text-sm">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="secondary">{r.category}</Badge>
+                          <span className="font-medium">{r.title}</span>
+                          <Badge variant="outline">{r.source === "model" ? "model önerisi" : "kural tabanlı"}</Badge>
+                        </div>
+                        <p>{r.detail}</p>
+                        {r.based_on && <p className="text-xs text-muted-foreground">Dayanak: {r.based_on}</p>}
+                      </div>
+                    ))}
                   </CardContent>
                 </Card>
-              ))}
-            </div>
-
-            <Card>
-              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-                <div>
-                  <CardTitle>Optimal Fiyat (Van Westendorp)</CardTitle>
-                  <CardDescription>
-                    Yeşil alan kabul edilebilir fiyat aralığı. OPP: “çok ucuz” ve “çok pahalı” eğrilerinin kesişimi.
-                  </CardDescription>
-                </div>
-                <div className="flex gap-1">
-                  {result.regional_breakdown.map((r) => (
-                    <Button key={r.region} size="sm" variant={r.region === chartRegion ? "default" : "outline"}
-                      onClick={() => setChartRegion(r.region)}>
-                      {r.region}
-                    </Button>
-                  ))}
-                </div>
-              </CardHeader>
-              <CardContent className="grid gap-4">
-                {chartRow && <VanWestendorpChart result={chartRow} />}
-                {chartRow && <PriceZones row={chartRow} />}
-              </CardContent>
-            </Card>
-
-            {chartRow?.forecast && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>30 / 60 / 90 / 120 gün satış potansiyeli ({chartRow.region})</CardTitle>
-                  <CardDescription>Üretim miktarıyla sınırlı; talep skoru ve fiyat kabulü ajanlardan, kitle ve dönüşüm varsayımdır.</CardDescription>
-                </CardHeader>
-                <CardContent><ForecastCard row={chartRow} /></CardContent>
-              </Card>
-            )}
-
-            {chartRow?.price_plan && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Fiyat senaryoları: lansman, ilk kampanya sonrası, stok eritme ({chartRow.region})</CardTitle>
-                  <CardDescription>Fiyat kabulü ajan eğrisinden; aşama süreleri varsayım.</CardDescription>
-                </CardHeader>
-                <CardContent><PricePlanCard row={chartRow} /></CardContent>
-              </Card>
-            )}
-
-            {(chartRow?.campaigns?.length ?? 0) > 0 && chartRow && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Kampanya senaryoları ({chartRow.region})</CardTitle>
-                  <CardDescription>Hedefe göre bu bölgenin müşterisine uygun yapı: stok eritme, satışı artırma ya da rakibe karşı konum koruma.</CardDescription>
-                </CardHeader>
-                <CardContent><CampaignsCard row={chartRow} /></CardContent>
-              </Card>
-            )}
-
-            {chartRow && (chartRow.break_even || chartRow.confidence) && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Güvenilirlik ve ek analizler ({chartRow.region})</CardTitle>
-                  <CardDescription>Güven düzeyi, başa baş noktası, fiyat/maliyet duyarlılığı, beden dağılımı, mevsim uyumu.</CardDescription>
-                </CardHeader>
-                <CardContent><ExtrasCard row={chartRow} /></CardContent>
-              </Card>
-            )}
-
-            {chartRow?.returns && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>İade oranı tahmini ({chartRow.region})</CardTitle>
-                  <CardDescription>Kalıp, kumaş, kesim ve bölge iade kültürüne göre; kural tabanlı varsayım.</CardDescription>
-                </CardHeader>
-                <CardContent><ReturnsCard row={chartRow} /></CardContent>
-              </Card>
-            )}
-
-            {chartRow && chartRow.explanations.length > 0 && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Bu sayılar nasıl hesaplandı? ({chartRow.region})</CardTitle>
-                  <CardDescription>Bölgeyi yukarıdaki düğmelerle değiştirebilirsin.</CardDescription>
-                </CardHeader>
-                <CardContent className="grid gap-4">
-                  {chartRow.explanations.map((e) => (
-                    <div key={e.key} className="grid gap-1 border-b pb-3 last:border-0 last:pb-0">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="font-medium">{e.label}</span>
-                        <span className="text-lg font-semibold tabular-nums">{e.value}</span>
-                      </div>
-                      <p className="text-sm">{e.how}</p>
-                      <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
-                        {e.assumptions.map((a) => <li key={a}>{a}</li>)}
-                      </ul>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-            )}
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Önerilen Üretim Adedi</CardTitle>
-                <CardDescription>Bütçe, talep skoru × birim kâr ağırlığıyla dağıtıldı.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Bölge</TableHead>
-                      <TableHead className="text-right">Satış fiyatı</TableHead>
-                      <TableHead className="text-right">Brüt marj</TableHead>
-                      <TableHead className="text-right">Bütçe</TableHead>
-                      <TableHead className="text-right">Adet</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
+                )}
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Ajan İtirazları</CardTitle>
+                    <CardDescription>Her bölgedeki persona sürüsünün öne çıkan 3 eleştirisi.</CardDescription>
+                  </CardHeader>
+                  <CardContent className="grid gap-4 md:grid-cols-2">
                     {result.regional_breakdown.map((r) => (
-                      <TableRow key={r.region}>
-                        <TableCell className="font-medium">{r.region}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {usd(r.optimal_sale_price)}
-                          {r.local_price && <div className="text-xs text-muted-foreground">{try_(r.local_price)}</div>}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">%{r.estimated_margin_percentage}</TableCell>
-                        <TableCell className="text-right tabular-nums">{usd(r.allocated_budget)}</TableCell>
-                        <TableCell className="text-right font-semibold tabular-nums">
-                          {r.recommended_production_qty.toLocaleString("tr-TR")}
-                        </TableCell>
-                      </TableRow>
+                      <div key={r.region} className="grid gap-2">
+                        <Badge variant="secondary">{r.region}</Badge>
+                        <ul className="list-disc space-y-1 pl-5 text-sm">
+                          {r.key_objections.map((o) => <li key={o}>{o}</li>)}
+                        </ul>
+                      </div>
                     ))}
-                  </TableBody>
-                  <TableFooter>
-                    <TableRow>
-                      <TableCell colSpan={3}>Toplam (artan bütçe: {usd(result.unallocated_budget)})</TableCell>
-                      <TableCell />
-                      <TableCell className="text-right tabular-nums">{result.total_produced_qty.toLocaleString("tr-TR")}</TableCell>
-                    </TableRow>
-                  </TableFooter>
-                </Table>
-              </CardContent>
-            </Card>
+                  </CardContent>
+                </Card>
+              </TabsContent>
 
-            <AllocationCard result={result} />
+              <TabsContent value="fiyat">
+                <Card id="fiyat" className="scroll-mt-16">
+                  <CardHeader>
+                    <CardTitle>Fiyat ({chartRow?.region})</CardTitle>
+                    <CardDescription>Önerilen fiyat, müşterinin kabul ettiği aralık ve ideal bölge.</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {chartRow && <PriceOverview row={chartRow} />}
+                  </CardContent>
+                </Card>
+                {chartRow?.price_plan && (
+                  <Card id="fiyat-plani" className="scroll-mt-16">
+                    <CardHeader>
+                      <CardTitle>Fiyat senaryoları: lansman, ilk kampanya sonrası, stok eritme ({chartRow.region})</CardTitle>
+                      <CardDescription>Fiyat kabulü ajan eğrisinden; aşama süreleri varsayım.</CardDescription>
+                    </CardHeader>
+                    <CardContent><PricePlanCard row={chartRow} /></CardContent>
+                  </Card>
+                )}
+              </TabsContent>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Ajan İtirazları</CardTitle>
-                <CardDescription>Her bölgedeki persona sürüsünün öne çıkan 3 eleştirisi.</CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-4 md:grid-cols-2">
-                {result.regional_breakdown.map((r) => (
-                  <div key={r.region} className="grid gap-2">
-                    <Badge variant="secondary">{r.region}</Badge>
-                    <ul className="list-disc space-y-1 pl-5 text-sm">
-                      {r.key_objections.map((o) => <li key={o}>{o}</li>)}
-                    </ul>
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
+              <TabsContent value="satis">
+                {chartRow?.forecast && (
+                  <Card id="satis" className="scroll-mt-16">
+                    <CardHeader>
+                      <CardTitle>30 / 60 / 90 / 120 gün satış potansiyeli ({chartRow.region})</CardTitle>
+                      <CardDescription>Üretim miktarıyla sınırlı; talep skoru ve fiyat kabulü ajanlardan, kitle ve dönüşüm varsayımdır.</CardDescription>
+                    </CardHeader>
+                    <CardContent><ForecastCard row={chartRow} /></CardContent>
+                  </Card>
+                )}
+                <Card id="dagitim" className="scroll-mt-16">
+                  <CardHeader>
+                    <CardTitle>Önerilen Üretim Adedi</CardTitle>
+                    <CardDescription>Bütçe, talep skoru × birim kâr ağırlığıyla dağıtıldı.</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Bölge</TableHead>
+                          <TableHead className="text-right">Satış fiyatı</TableHead>
+                          <TableHead className="text-right">Brüt marj</TableHead>
+                          <TableHead className="text-right">Bütçe</TableHead>
+                          <TableHead className="text-right">Adet</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {result.regional_breakdown.map((r) => (
+                          <TableRow key={r.region}>
+                            <TableCell className="font-medium">{r.region}</TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {usd(r.optimal_sale_price)}
+                              {r.local_price && <div className="text-xs text-muted-foreground">{try_(r.local_price)}</div>}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">%{r.estimated_margin_percentage}</TableCell>
+                            <TableCell className="text-right tabular-nums">{usd(r.allocated_budget)}</TableCell>
+                            <TableCell className="text-right font-semibold tabular-nums">
+                              {r.recommended_production_qty.toLocaleString("tr-TR")}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                      <TableFooter>
+                        <TableRow>
+                          <TableCell colSpan={3}>Toplam (artan bütçe: {usd(result.unallocated_budget)})</TableCell>
+                          <TableCell />
+                          <TableCell className="text-right tabular-nums">{result.total_produced_qty.toLocaleString("tr-TR")}</TableCell>
+                        </TableRow>
+                      </TableFooter>
+                    </Table>
+                  </CardContent>
+                </Card>
+                <AllocationCard result={result} />
+              </TabsContent>
 
-            {(result.recommendations ?? []).length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Öneriler</CardTitle>
-                <CardDescription>
-                  Bu çalıştırmanın sayılarına ve marka profiline göre üretildi; her önerinin dayanağı yanında yazıyor.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-3">
-                {(result.recommendations ?? []).map((r, i) => (
-                  <div key={i} className="grid gap-1 rounded-md border p-3 text-sm">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant="secondary">{r.category}</Badge>
-                      <span className="font-medium">{r.title}</span>
-                      <Badge variant="outline">{r.source === "model" ? "model önerisi" : "kural tabanlı"}</Badge>
-                    </div>
-                    <p>{r.detail}</p>
-                    {r.based_on && <p className="text-xs text-muted-foreground">Dayanak: {r.based_on}</p>}
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
-            )}
+              <TabsContent value="kampanya">
+                {(chartRow?.campaigns?.length ?? 0) > 0 && chartRow && (
+                  <Card id="kampanya" className="scroll-mt-16">
+                    <CardHeader>
+                      <CardTitle>Kampanya senaryoları ({chartRow.region})</CardTitle>
+                      <CardDescription>Hedefe göre bu bölgenin müşterisine uygun yapı: stok eritme, satışı artırma ya da rakibe karşı konum koruma.</CardDescription>
+                    </CardHeader>
+                    <CardContent><CampaignsCard row={chartRow} /></CardContent>
+                  </Card>
+                )}
+                {!(chartRow?.campaigns?.length) && <p className="text-sm text-muted-foreground">Bu bölge için kampanya senaryosu yok.</p>}
+              </TabsContent>
 
-            <RawAnswers groups={[
-              ...result.regional_breakdown.map((r) => ({ region: r.region, answers: r.raw_answers ?? [] })),
-              ...result.failed_regions.map((f) => ({ region: `${f.region} (hesaplanamadı)`, answers: f.raw_answers ?? [] })),
-            ]} />
+              <TabsContent value="risk">
+                {chartRow && (chartRow.break_even || chartRow.confidence) && (
+                  <Card id="guven" className="scroll-mt-16">
+                    <CardHeader>
+                      <CardTitle>Güvenilirlik ve ek analizler ({chartRow.region})</CardTitle>
+                      <CardDescription>Güven düzeyi, başa baş noktası, fiyat/maliyet duyarlılığı, beden dağılımı, mevsim uyumu.</CardDescription>
+                    </CardHeader>
+                    <CardContent><ExtrasCard row={chartRow} /></CardContent>
+                  </Card>
+                )}
+                {chartRow?.returns && (
+                  <Card id="iade" className="scroll-mt-16">
+                    <CardHeader>
+                      <CardTitle>İade oranı tahmini ({chartRow.region})</CardTitle>
+                      <CardDescription>Kalıp, kumaş, kesim ve bölge iade kültürüne göre; kural tabanlı varsayım.</CardDescription>
+                    </CardHeader>
+                    <CardContent><ReturnsCard row={chartRow} /></CardContent>
+                  </Card>
+                )}
+                <AudienceCard result={result} />
+              </TabsContent>
 
-            <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
-              {(result.methodology_notes ?? []).map((n) => <li key={n}>{n}</li>)}
-            </ul>
+              <TabsContent value="hesap">
+                {chartRow && chartRow.explanations.length > 0 && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Bu sayılar nasıl hesaplandı? ({chartRow.region})</CardTitle>
+                      <CardDescription>Bölgeyi yukarıdaki düğmelerle değiştirebilirsin.</CardDescription>
+                    </CardHeader>
+                    <CardContent className="grid gap-4">
+                      {chartRow.explanations.map((e) => (
+                        <div key={e.key} className="grid gap-1 border-b pb-3 last:border-0 last:pb-0">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="font-medium">{e.label}</span>
+                            <span className="text-lg font-semibold tabular-nums">{e.value}</span>
+                          </div>
+                          <p className="text-sm">{e.how}</p>
+                          <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
+                            {e.assumptions.map((a) => <li key={a}>{a}</li>)}
+                          </ul>
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+                )}
+                {result.brand_profile && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Marka profili: {result.brand_profile.name}</CardTitle>
+                      <CardDescription>
+                        {TIER_LABEL[result.brand_profile.price_tier]} segment · tipik fiyat çarpanı {result.brand_profile.price_multiple}× ·
+                        tipik marj %{result.brand_profile.margin_norm_pct} · çekim gücü {result.brand_profile.brand_pull}/100
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="grid gap-3 text-sm">
+                      <SourceBadge profile={result.brand_profile} />
+                      {result.brand_profile.positioning && <p>{result.brand_profile.positioning}</p>}
+                      {result.brand_profile.typical_customer && (
+                        <p className="text-muted-foreground">Tipik müşteri: {result.brand_profile.typical_customer}</p>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+                <RawAnswers groups={[
+                  ...result.regional_breakdown.map((r) => ({ region: r.region, answers: r.raw_answers ?? [] })),
+                  ...result.failed_regions.map((f) => ({ region: `${f.region} (hesaplanamadı)`, answers: f.raw_answers ?? [] })),
+                ]} />
+                <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+                  {(result.methodology_notes ?? []).map((n) => <li key={n}>{n}</li>)}
+                </ul>
+              </TabsContent>
+            </Tabs>
           </>
         )}
       </section>
