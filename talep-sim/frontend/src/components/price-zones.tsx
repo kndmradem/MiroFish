@@ -1,11 +1,11 @@
-import { ZONE_COLOR } from "@/components/price-chart";
+import { ZONE_SOLID } from "@/components/price-chart";
 import type { RegionPredictionResult } from "@/lib/api";
 import { try_ } from "@/lib/api";
 
 const fmt = (v: string | number) => `$${Math.round(Number(v)).toLocaleString("tr-TR")}`;
 
 /** Fiyat bölgeleri (tutar aralıklarıyla) ve ajanların her fiyat basamağına verdiği kararlar. */
-export function PriceZones({ row }: { row: RegionPredictionResult }) {
+export function PriceZones({ row, showZones = true }: { row: RegionPredictionResult; showZones?: boolean }) {
   const zones = row.van_westendorp.zones ?? [];
   const steps = row.price_steps ?? [];
   const rate = row.local_currency === "TRY" ? row.fx_rate : null;
@@ -13,18 +13,19 @@ export function PriceZones({ row }: { row: RegionPredictionResult }) {
   if (zones.length === 0) return null;
   return (
     <div className="grid gap-4 text-sm">
-      <div className="grid gap-1">
+      {showZones && <div className="grid gap-2 sm:grid-cols-5">
         {zones.map((z) => (
-          <div key={z.key} className="flex flex-wrap items-baseline justify-between gap-2 rounded px-3 py-2" style={{ background: ZONE_COLOR[z.key] }}>
-            <span className="font-medium">{z.label}</span>
-            <span className="font-mono">
-              {z.high == null ? `${fmt(z.low)} üstü` : `${fmt(z.low)} - ${fmt(z.high)}`}
-              <span className="text-muted-foreground">{tl(z.low)}</span>
+          <div key={z.key} className={`grid content-start gap-1 rounded-lg border bg-card p-3 ${z.key === "ideal" ? "border-emerald-300 ring-2 ring-emerald-100" : ""}`}>
+            <span className="h-1 w-8 rounded-full" style={{ background: ZONE_SOLID[z.key] }} />
+            <span className="text-xs font-medium text-muted-foreground">{z.label}</span>
+            <span className="font-semibold whitespace-nowrap tabular-nums">
+              {z.high == null ? `${fmt(z.low)} üstü` : `${fmt(z.low)} – ${fmt(z.high)}`}
             </span>
-            <span className="w-full text-xs text-muted-foreground">{z.description}</span>
+            {tl(z.low) && <span className="text-xs text-muted-foreground">{tl(z.low)}</span>}
+            <span className="text-xs leading-snug text-muted-foreground">{z.description}</span>
           </div>
         ))}
-      </div>
+      </div>}
       <p className="text-xs text-muted-foreground">
         Sınırlar Van Westendorp kesişimlerinden gelir: kabul edilebilir aralık {fmt(row.van_westendorp.acceptable_range_low)}-
         {fmt(row.van_westendorp.acceptable_range_high)}, optimal nokta {fmt(row.van_westendorp.optimal_price_point)}, kayıtsızlık

@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import type { EChartsOption } from "echarts";
 
 import { Input } from "@/components/ui/input";
@@ -10,7 +9,7 @@ import {
 } from "@/lib/collection-api";
 import { cn } from "@/lib/utils";
 
-const ReactECharts = dynamic(() => import("echarts-for-react"), { ssr: false });
+import { Chart as ReactECharts } from "@/components/ui/chart";
 
 // Renk ailesi -> ekrandaki nokta rengi (yalnızca görsel ipucu)
 const SWATCH: Record<string, string> = {

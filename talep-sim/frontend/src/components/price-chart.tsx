@@ -1,11 +1,10 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import type { EChartsOption } from "echarts";
 
 import type { RegionPredictionResult } from "@/lib/api";
 
-const ReactECharts = dynamic(() => import("echarts-for-react"), { ssr: false });
+import { Chart as ReactECharts } from "@/components/ui/chart";
 
 export const ZONE_COLOR: Record<string, string> = {
   too_cheap: "rgba(148,163,184,0.20)",
@@ -13,6 +12,14 @@ export const ZONE_COLOR: Record<string, string> = {
   ideal: "rgba(34,197,94,0.22)",
   expensive: "rgba(245,158,11,0.16)",
   too_expensive: "rgba(239,68,68,0.14)",
+};
+
+export const ZONE_SOLID: Record<string, string> = {
+  too_cheap: "#94a3b8",
+  cheap: "#3b82f6",
+  ideal: "#22c55e",
+  expensive: "#f59e0b",
+  too_expensive: "#ef4444",
 };
 
 export function VanWestendorpChart({ result }: { result: RegionPredictionResult }) {
@@ -53,6 +60,7 @@ export function VanWestendorpChart({ result }: { result: RegionPredictionResult 
       nameGap: 28,
       min: xMin,
       max: xMax,
+      axisLabel: { showMinLabel: false, showMaxLabel: false, hideOverlap: true },
     },
     yAxis: { type: "value", name: "Ajan %", max: 100 },
     series: [
