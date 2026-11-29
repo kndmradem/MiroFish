@@ -27,6 +27,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { BOLUM_SEKME } from "@/lib/bolumler";
 import { itemPrediction, type CollectionContext } from "@/lib/collection-api";
 import { predictStream, REGIONS, resumeRun, savedRun, type StreamHandlers, TIER_LABEL, try_, usd, type BrandProfile, type PredictionResponse, type RegionCode } from "@/lib/api";
 
@@ -58,6 +59,17 @@ export default function Dashboard() {
   const [progress, setProgress] = useState<ProgressState | null>(null);
   const [result, setResult] = useState<PredictionResponse | null>(null);
   const [chartRegion, setChartRegion] = useState<RegionCode | null>(null);
+  // Sonuç sekmeleri. Bölüm kimlikleri (ozet, fiyat, satis...) sabit: başka bileşenler "şu bölüme git" diyebilsin diye.
+  const [tab, setTab] = useState("ozet");
+  const bolumeGit = useCallback((id: string) => {
+    const sekme = BOLUM_SEKME[id];
+    if (sekme) setTab(sekme);
+    setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+  }, []);
+  useEffect(() => {
+    const h = window.location.hash.slice(1);
+    if (result && h in BOLUM_SEKME) bolumeGit(h);
+  }, [result, bolumeGit]);
 
   const readFile = useCallback((file: File | undefined) => {
     if (!file || !file.type.startsWith("image/")) return;
@@ -415,9 +427,9 @@ export default function Dashboard() {
               </p>
             )}
             <RegionOverview result={result} active={chartRegion} onSelect={setChartRegion} />
-            <AuditCard rapor={result.denetim} />
+            <div id="denetim" className="scroll-mt-16"><AuditCard rapor={result.denetim} /></div>
 
-            <Tabs defaultValue="ozet" className="gap-5">
+            <Tabs value={tab} onValueChange={setTab} className="gap-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <TabsList>
                   <TabsTrigger value="ozet"><LayoutDashboard />Özet</TabsTrigger>
@@ -440,7 +452,7 @@ export default function Dashboard() {
               </div>
 
               <TabsContent value="ozet">
-                <SummaryCard result={result} productName={productName} />
+                <div id="ozet" className="scroll-mt-16"><SummaryCard result={result} productName={productName} /></div>
                 {(result.recommendations ?? []).length > 0 && (
                 <Card>
                   <CardHeader>
@@ -483,7 +495,7 @@ export default function Dashboard() {
               </TabsContent>
 
               <TabsContent value="fiyat">
-                <Card>
+                <Card id="fiyat" className="scroll-mt-16">
                   <CardHeader>
                     <CardTitle>Fiyat ({chartRow?.region})</CardTitle>
                     <CardDescription>Önerilen fiyat, müşterinin kabul ettiği aralık ve ideal bölge.</CardDescription>
@@ -493,7 +505,7 @@ export default function Dashboard() {
                   </CardContent>
                 </Card>
                 {chartRow?.price_plan && (
-                  <Card>
+                  <Card id="fiyat-plani" className="scroll-mt-16">
                     <CardHeader>
                       <CardTitle>Fiyat senaryoları: lansman, ilk kampanya sonrası, stok eritme ({chartRow.region})</CardTitle>
                       <CardDescription>Fiyat kabulü ajan eğrisinden; aşama süreleri varsayım.</CardDescription>
@@ -505,7 +517,7 @@ export default function Dashboard() {
 
               <TabsContent value="satis">
                 {chartRow?.forecast && (
-                  <Card>
+                  <Card id="satis" className="scroll-mt-16">
                     <CardHeader>
                       <CardTitle>30 / 60 / 90 / 120 gün satış potansiyeli ({chartRow.region})</CardTitle>
                       <CardDescription>Üretim miktarıyla sınırlı; talep skoru ve fiyat kabulü ajanlardan, kitle ve dönüşüm varsayımdır.</CardDescription>
@@ -513,7 +525,7 @@ export default function Dashboard() {
                     <CardContent><ForecastCard row={chartRow} /></CardContent>
                   </Card>
                 )}
-                <Card>
+                <Card id="dagitim" className="scroll-mt-16">
                   <CardHeader>
                     <CardTitle>Önerilen Üretim Adedi</CardTitle>
                     <CardDescription>Bütçe, talep skoru × birim kâr ağırlığıyla dağıtıldı.</CardDescription>
@@ -560,7 +572,7 @@ export default function Dashboard() {
 
               <TabsContent value="kampanya">
                 {(chartRow?.campaigns?.length ?? 0) > 0 && chartRow && (
-                  <Card>
+                  <Card id="kampanya" className="scroll-mt-16">
                     <CardHeader>
                       <CardTitle>Kampanya senaryoları ({chartRow.region})</CardTitle>
                       <CardDescription>Hedefe göre bu bölgenin müşterisine uygun yapı: stok eritme, satışı artırma ya da rakibe karşı konum koruma.</CardDescription>
@@ -573,7 +585,7 @@ export default function Dashboard() {
 
               <TabsContent value="risk">
                 {chartRow && (chartRow.break_even || chartRow.confidence) && (
-                  <Card>
+                  <Card id="guven" className="scroll-mt-16">
                     <CardHeader>
                       <CardTitle>Güvenilirlik ve ek analizler ({chartRow.region})</CardTitle>
                       <CardDescription>Güven düzeyi, başa baş noktası, fiyat/maliyet duyarlılığı, beden dağılımı, mevsim uyumu.</CardDescription>
@@ -582,7 +594,7 @@ export default function Dashboard() {
                   </Card>
                 )}
                 {chartRow?.returns && (
-                  <Card>
+                  <Card id="iade" className="scroll-mt-16">
                     <CardHeader>
                       <CardTitle>İade oranı tahmini ({chartRow.region})</CardTitle>
                       <CardDescription>Kalıp, kumaş, kesim ve bölge iade kültürüne göre; kural tabanlı varsayım.</CardDescription>
