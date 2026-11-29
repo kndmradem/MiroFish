@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Layers, LayoutGrid, Shirt, Store } from "lucide-react";
 
+import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -37,6 +38,7 @@ export function ModeTabs() {
             );
           })}
         </nav>
+        <div className="ml-auto"><ThemeToggle /></div>
       </div>
     </header>
   );

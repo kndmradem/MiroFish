@@ -5,7 +5,7 @@ import { try_ } from "@/lib/api";
 const fmt = (v: string | number) => `$${Math.round(Number(v)).toLocaleString("tr-TR")}`;
 
 /** Fiyat bölgeleri (tutar aralıklarıyla) ve ajanların her fiyat basamağına verdiği kararlar. */
-export function PriceZones({ row }: { row: RegionPredictionResult }) {
+export function PriceZones({ row, showZones = true }: { row: RegionPredictionResult; showZones?: boolean }) {
   const zones = row.van_westendorp.zones ?? [];
   const steps = row.price_steps ?? [];
   const rate = row.local_currency === "TRY" ? row.fx_rate : null;
@@ -13,7 +13,7 @@ export function PriceZones({ row }: { row: RegionPredictionResult }) {
   if (zones.length === 0) return null;
   return (
     <div className="grid gap-4 text-sm">
-      <div className="grid gap-2 sm:grid-cols-5">
+      {showZones && <div className="grid gap-2 sm:grid-cols-5">
         {zones.map((z) => (
           <div key={z.key} className={`grid content-start gap-1 rounded-lg border bg-card p-3 ${z.key === "ideal" ? "border-emerald-300 ring-2 ring-emerald-100" : ""}`}>
             <span className="h-1 w-8 rounded-full" style={{ background: ZONE_SOLID[z.key] }} />
@@ -25,7 +25,7 @@ export function PriceZones({ row }: { row: RegionPredictionResult }) {
             <span className="text-xs leading-snug text-muted-foreground">{z.description}</span>
           </div>
         ))}
-      </div>
+      </div>}
       <p className="text-xs text-muted-foreground">
         Sınırlar Van Westendorp kesişimlerinden gelir: kabul edilebilir aralık {fmt(row.van_westendorp.acceptable_range_low)}-
         {fmt(row.van_westendorp.acceptable_range_high)}, optimal nokta {fmt(row.van_westendorp.optimal_price_point)}, kayıtsızlık

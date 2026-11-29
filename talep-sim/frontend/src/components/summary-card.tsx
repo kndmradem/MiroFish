@@ -67,7 +67,7 @@ export function SummaryCard({ result, productName }: { result: PredictionRespons
               const f = r.forecast?.milestones[3];
               const camp = r.campaigns?.find((c) => c.recommended);
               return (
-                <tr key={r.region} className="border-b align-top last:border-0 [&>td]:py-2 [&>td]:pr-3 [&>td]:whitespace-nowrap">
+                <tr key={r.region} className="border-b align-top last:border-0 [&>td]:py-2 [&>td]:pr-3 [&>td]:whitespace-nowrap [&>td:nth-last-child(-n+2)]:whitespace-normal">
                   <td className="font-semibold">{r.region}</td>
                   <td>{r.demand_score_100}/100</td>
                   <td className="font-medium">{usd(r.optimal_sale_price)}</td>

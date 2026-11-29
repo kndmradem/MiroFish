@@ -14,9 +14,8 @@ import { AUDIENCE_OPTIONS, AudienceCard } from "@/components/audience-card";
 import { CampaignsCard, PricePlanCard } from "@/components/scenarios-card";
 import { ForecastCard } from "@/components/forecast-card";
 import { ReturnsCard } from "@/components/returns-card";
-import { PriceZones } from "@/components/price-zones";
 import { RawAnswers } from "@/components/raw-answers";
-import { VanWestendorpChart } from "@/components/price-chart";
+import { PriceOverview } from "@/components/price-overview";
 import { Badge } from "@/components/ui/badge";
 import { RegionOverview } from "@/components/region-overview";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -486,14 +485,11 @@ export default function Dashboard() {
               <TabsContent value="fiyat">
                 <Card>
                   <CardHeader>
-                    <CardTitle>Fiyat bölgeleri ({chartRow?.region})</CardTitle>
-                    <CardDescription>
-                      Yeşil alan, ajanların kabul ettiği fiyat aralığı. Yeşil kesikli çizgi önerilen fiyat.
-                    </CardDescription>
+                    <CardTitle>Fiyat ({chartRow?.region})</CardTitle>
+                    <CardDescription>Önerilen fiyat, müşterinin kabul ettiği aralık ve ideal bölge.</CardDescription>
                   </CardHeader>
-                  <CardContent className="grid gap-4">
-                    {chartRow && <VanWestendorpChart result={chartRow} />}
-                    {chartRow && <PriceZones row={chartRow} />}
+                  <CardContent>
+                    {chartRow && <PriceOverview row={chartRow} />}
                   </CardContent>
                 </Card>
                 {chartRow?.price_plan && (
