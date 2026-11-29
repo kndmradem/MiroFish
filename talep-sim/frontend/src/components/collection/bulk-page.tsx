@@ -97,8 +97,9 @@ export function BulkPage({ kind }: { kind: Kind }) {
   return (
     <main className="mx-auto grid max-w-7xl gap-4 p-4 md:p-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold">{t.title}</h1>
+        <div className="grid gap-1">
+          <p className="text-xs font-medium tracking-wide text-primary uppercase">{kind === "koleksiyon" ? "Koleksiyon" : "Toplu ürün"}</p>
+          <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
           <p className="max-w-4xl text-sm text-muted-foreground">
             {t.desc} Excel şablonu iki ekranda da aynıdır ve satış fiyatı istemez: fiyatı sistem önerir.
           </p>
@@ -123,7 +124,7 @@ export function BulkPage({ kind }: { kind: Kind }) {
       {!col && <ImportStep kind={kind} onSaved={(c) => { setCol(c); remember(c.id); listCollections(kind).then(setList).catch(() => {}); }} />}
       {col && (
         <>
-          <div className="rounded-lg border p-3 text-sm">
+          <div className="rounded-xl border bg-card p-4 text-sm shadow-xs">
             <b>{col.meta.name}</b>{kind === "bagimsiz" && " (bağımsız ürünler, her biri ayrı panel)"} {col.meta.season && `· ${col.meta.season}`} · {col.items.length} ürün · {col.meta.target_regions.join(", ")}
             {col.meta.brand ? ` · marka ${col.meta.brand}` : " · marka girilmedi (nötr)"}
             {col.meta.total_budget ? ` · bütçe ${col.meta.total_budget.toLocaleString("tr-TR")} ${col.meta.currency}` : " · bütçe girilmedi"}

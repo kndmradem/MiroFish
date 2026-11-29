@@ -34,12 +34,23 @@ export function BasisChip({ basis, how }: { basis: Basis; how?: string }) {
   return <span title={how} className={cn("rounded-full border px-1.5 py-px text-[10px] font-medium whitespace-nowrap", BASIS_CLASS[basis])}>{basis}</span>;
 }
 
+/** Özet kutusu: üstte tek satır etiket + dayanak rozeti, ortada değer, altta açıklama. Bütün kutularda değerler aynı hizada durur. */
 function Tile({ label, value, sub, m }: { label: string; value: string; sub?: string; m?: Metric }) {
   return (
-    <div className="grid gap-1 rounded-lg border p-3">
-      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">{label}{m && <BasisChip basis={m.basis} how={m.how} />}</div>
-      <div className="text-2xl font-semibold">{value}</div>
-      {sub && <div className="text-xs text-muted-foreground">{sub}</div>}
+    <TileShell label={label} chip={m && <BasisChip basis={m.basis} how={m.how} />}>
+      <div className="text-2xl leading-9 font-semibold tracking-tight whitespace-nowrap tabular-nums">{value}</div>
+      {sub && <div className="text-xs leading-snug text-muted-foreground">{sub}</div>}
+    </TileShell>
+  );
+}
+
+function TileShell({ label, chip, children }: { label: string; chip?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="grid content-start gap-2 rounded-xl border bg-card p-4 shadow-xs">
+      <div className="flex h-5 items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span className="truncate" title={label}>{label}</span>{chip}
+      </div>
+      <div className="grid min-h-9 content-start gap-1">{children}</div>
     </div>
   );
 }
@@ -152,10 +163,11 @@ export function CollectionResults({ base }: { base: CollectionResult }) {
         {error && <div className="text-sm text-rose-600">{error}</div>}
         <AuditCard key={`${res.denetim?.durum}-${res.denetim?.bulgular.length}`} rapor={res.denetim}
           names={Object.fromEntries(res.items.map((i) => [i.sku, i.name]))} reportUrl={active ? undefined : auditReportUrl(res.collection_id)} />
-        <div className="flex flex-wrap gap-1 border-b">
+        <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg bg-secondary p-1" role="tablist">
           {tabs.map((t) => (
-            <button key={t} onClick={() => setTab(t)}
-              className={cn("-mb-px border-b-2 px-3 py-1.5 text-sm", tab === t ? "border-primary font-medium" : "border-transparent text-muted-foreground")}>{t}</button>
+            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
+              className={cn("rounded-md px-3 py-1.5 text-sm font-medium transition-all",
+                tab === t ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>{t}</button>
           ))}
         </div>
         {res.regions.length > 1 && <RegionBar regions={res.regions} view={view} setView={setView} tab={tab} />}
@@ -184,14 +196,17 @@ const TAB_SCOPE_NOTE: Partial<Record<Tab, string>> = {
 function RegionBar({ regions, view, setView, tab }: { regions: string[]; view: string; setView: (v: string) => void; tab: Tab }) {
   const one = view !== "genel" ? view : null;
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/40 px-3 py-2 text-sm">
-      <span className="text-xs font-medium">Bölge:</span>
-      {["genel", ...regions].map((r) => (
-        <button key={r} type="button" onClick={() => setView(r)}
-          className={cn("rounded-full border px-3 py-1 text-xs", view === r ? "border-foreground bg-foreground text-background" : "bg-background hover:bg-muted")}>
-          {r === "genel" ? "Genel (tüm bölgeler)" : r}
-        </button>
-      ))}
+    <div className="flex flex-wrap items-center gap-3 text-sm">
+      <div className="flex items-center gap-1 rounded-lg bg-secondary p-1">
+        <span className="px-2 text-xs text-muted-foreground">Bölge</span>
+        {["genel", ...regions].map((r) => (
+          <button key={r} type="button" onClick={() => setView(r)}
+            className={cn("rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+              view === r ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+            {r === "genel" ? "Tümü" : r}
+          </button>
+        ))}
+      </div>
       <span className="text-xs text-muted-foreground">
         {TAB_SCOPE_NOTE[tab] ?? (one ? `Bu sekmedeki sayılar yalnızca ${one} bölgesinin.` : "Genel: bölgelerin toplamı / ortalaması; bölgeler birbirinden çok farklı olabilir, ayrıntı için bölge seçin.")}
       </span>
@@ -209,13 +224,12 @@ export function regionDecision(it: ItemResult, region: string | null): Decision 
 function DecisionTile({ res, counts, scope }: { res: CollectionResult; counts?: Record<string, number>; scope?: string }) {
   const d = counts ?? res.summary.decisions ?? {};
   return (
-    <div className="grid gap-1 rounded-lg border p-3">
-      <div className="flex items-center justify-between text-xs text-muted-foreground">Üretim kararı{scope ? ` (${scope})` : ""}
-        <BasisChip basis="kural varsayımı" how="Talep (ajan) ve önerilen fiyattaki net marj eşiklerinden; koleksiyonda iç sıra ve kanibalizasyon da hesaba katılır" /></div>
+    <TileShell label={`Üretim kararı${scope ? ` (${scope})` : ""}`}
+      chip={<BasisChip basis="kural varsayımı" how="Talep (ajan) ve önerilen fiyattaki net marj eşiklerinden; koleksiyonda iç sıra ve kanibalizasyon da hesaba katılır" />}>
       <div className="flex flex-wrap content-start items-start gap-1.5 pt-1">
-        {DECISIONS.map((k) => <span key={k} className={cn("rounded-full border px-2 py-0.5 text-xs", DECISION_CLASS[k])}>{DECISION_LABEL[k]} {d[k] ?? 0}</span>)}
+        {DECISIONS.map((k) => <span key={k} className={cn("rounded-full border px-2 py-0.5 text-xs font-medium", DECISION_CLASS[k])}>{DECISION_LABEL[k]} {d[k] ?? 0}</span>)}
       </div>
-    </div>
+    </TileShell>
   );
 }
 
@@ -308,24 +322,23 @@ function Summary({ res, m, one }: { res: CollectionResult; m: (v: number | null 
   const v = regionView(res, one);
   return (
     <div className="grid gap-5">
-      <div className={cn("grid gap-3 sm:grid-cols-2", indep ? "lg:grid-cols-4" : "lg:grid-cols-6")}>
-        <DecisionTile res={res} counts={v.decisions} scope={res.regions.length > 1 ? scope : undefined} />
-        {!indep && <Tile label={`Koleksiyon erişimi (${scope})`} m={s.reach} value={v.reach != null ? `%${v.reach}` : "–"}
+      <div className={cn("grid gap-3 sm:grid-cols-2", indep ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
+        <DecisionTile res={res} counts={v.decisions} />
+        {!indep && <Tile label="Koleksiyon erişimi" m={s.reach} value={v.reach != null ? `%${v.reach}` : "–"}
           sub={v.reach != null ? "panelin en az bir ürünü çok beğenen kısmı" : "kişi bazlı puan yok"} />}
-        <Tile label={`Ortalama talep skoru (${scope})`} m={s.mean_appeal} value={v.appeal != null ? String(v.appeal) : "–"}
+        <Tile label="Ortalama talep skoru" m={s.mean_appeal} value={v.appeal != null ? String(v.appeal) : "–"}
           sub={one ? "0-100, bu bölgedeki ürünlerin ortalaması" : `0-100${v.byRegion ? ` · ${v.byRegion}` : ""}`} />
-        <Tile label={`İlgi durumu (${scope})`} m={{ value: v.enthusiast, basis: "ajan", how: "Ürünlere 70+ ilgi puanı veren kişilerin oranı, ürün ortalaması." }}
+        <Tile label="İlgi durumu" m={{ value: v.enthusiast, basis: "ajan", how: "Ürünlere 70+ ilgi puanı veren kişilerin oranı, ürün ortalaması." }}
           value={v.enthusiast != null ? `%${v.enthusiast}` : "–"}
           sub={v.interestNote} />
-        {!indep && <div className="grid gap-1 rounded-lg border p-3">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">Ürün rolleri (tüm bölgeler)<BasisChip basis="kural varsayımı" how="Koleksiyon içi sıra, hevesli kişi oranı ve görüş ayrılığından kurallarla" /></div>
+        {!indep && <TileShell label="Ürün rolleri (tüm bölgeler)" chip={<BasisChip basis="kural varsayımı" how="Koleksiyon içi sıra, hevesli kişi oranı ve görüş ayrılığından kurallarla" />}>
           <div className="flex flex-wrap gap-1.5 pt-1">
             {(["hero", "çekirdek", "tamamlayıcı", "destek", "riskli"] as const).filter((r) => r !== "tamamlayıcı" || s.roles[r]).map((r) => (
               <span key={r} className={cn("rounded-full border px-2 py-0.5 text-xs", ROLE_CLASS[r])}>{ROLE_LABEL[r]} {s.roles[r] ?? 0}</span>
             ))}
           </div>
-        </div>}
-        <Tile label={`Önerilen üretim (${scope})`} m={s.expected_units} value={`${v.qty.toLocaleString("tr-TR")} adet`}
+        </TileShell>}
+        <Tile label="Önerilen üretim" m={s.expected_units} value={`${v.qty.toLocaleString("tr-TR")} adet`}
           sub={one ? `${m(v.cost)} bütçe bu bölgeye · toplam ${s.total_qty.toLocaleString("tr-TR")} adet`
             : s.budget_total_usd ? `${m(s.budget_used_usd)} / ${m(s.budget_total_usd)} bütçe · 120 günde ~${(s.expected_units.value ?? 0).toLocaleString("tr-TR")} satış` : "bütçe girilmedi"} />
       </div>
@@ -507,7 +520,7 @@ function Items({ res, items, excluded, onExclude, m, overrides, onDecision, colo
                     <div className="flex items-center gap-2">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       {it.image && <img src={imageUrl(res.collection_id, it.image)} alt="" className="size-11 rounded object-cover" />}
-                      <div className="min-w-40 whitespace-normal"><div className="font-medium">{it.name}</div><div className="font-mono text-[11px] text-muted-foreground">{it.sku} · {it.category || "kategorisiz"}</div><AudienceChip a={it.audience} className="mt-0.5" /><ColorStrip it={it} region={one} /></div>
+                      <div className="min-w-48 break-words whitespace-normal"><div className="font-medium leading-snug">{it.name}</div><div className="font-mono text-[11px] text-muted-foreground">{it.sku} · {it.category || "kategorisiz"}</div><AudienceChip a={it.audience} className="mt-0.5" /><ColorStrip it={it} region={one} /></div>
                     </div>
                   </TableCell>
                   <TableCell className="min-w-44 whitespace-normal">
@@ -734,7 +747,7 @@ function Heatmap({ res, one }: { res: CollectionResult; one: string | null }) {
 }
 
 const ZONE_CLASS: Record<string, string> = {
-  too_cheap: "bg-slate-200", cheap: "bg-sky-200", ideal: "bg-emerald-300", expensive: "bg-amber-200", too_expensive: "bg-rose-200",
+  too_cheap: "bg-slate-300/70", cheap: "bg-sky-400/50", ideal: "bg-emerald-500", expensive: "bg-amber-400/60", too_expensive: "bg-rose-400/45",
 };
 
 function Prices({ res, m, scenario, setScenario, one }: {
@@ -774,18 +787,20 @@ function Prices({ res, m, scenario, setScenario, one }: {
               const pos = (v: number) => Math.max(0, Math.min(100, (100 * (v - min)) / (max - min || 1)));
               const zones = r.zones.length ? r.zones : [{ key: "ideal", label: "Kabul aralığı", low: r.range_low, high: r.range_high }];
               return (
-                <div key={i.sku + region} className={cn("grid grid-cols-[minmax(110px,190px)_1fr_minmax(150px,auto)_110px] items-center gap-3 text-sm", !one && regs.length > 1 && first && "mt-1 border-t pt-2")}>
+                <div key={i.sku + region} className={cn("grid grid-cols-[minmax(110px,190px)_1fr_230px_110px] items-center gap-4 text-sm", !one && regs.length > 1 && first && "mt-1 border-t pt-2")}>
                   <span className="grid min-w-0 gap-0.5">
                     {(one || first || regs.length === 1) && <span className="truncate" title={i.name}>{i.name}</span>}
                     <span className="flex items-center gap-1.5">{!one && regs.length > 1 && <span className="rounded border px-1 font-mono text-[11px]">{region}</span>}<DecisionChip d={regionDecision(i, region)} /></span>
                   </span>
-                  <div className="relative h-7 overflow-hidden rounded bg-muted/50">
+                  <div className="relative h-7">
+                    <div className="absolute inset-x-0 top-2 h-3 overflow-hidden rounded-full bg-muted">
                     {zones.map((z) => {
                       const lo = pos(z.low), hi = pos(z.high ?? max);
-                      return <div key={z.key} className={cn("absolute top-1 h-5", ZONE_CLASS[z.key] ?? "bg-slate-300")}
+                      return <div key={z.key} className={cn("absolute inset-y-0", ZONE_CLASS[z.key] ?? "bg-slate-300")}
                         style={{ left: `${lo}%`, width: `${Math.max(0, hi - lo)}%` }} title={`${z.label}: ${m(z.low)} – ${z.high != null ? m(z.high) : "üstü"}`} />;
                     })}
-                    <div className="absolute top-0 h-7 w-0.5 bg-slate-900" style={{ left: `${pos(r.optimal_price)}%` }} title={`Önerilen ${m(r.optimal_price)}`} />
+                    </div>
+                    <div className="absolute top-0.5 h-6 w-1 -translate-x-1/2 rounded-full bg-foreground ring-2 ring-card" style={{ left: `${pos(r.optimal_price)}%` }} title={`Önerilen ${m(r.optimal_price)}`} />
                     {trial != null && (
                       <div className={cn("absolute top-2 size-3 -translate-x-1/2 rounded-full border-2 border-white",
                         r.price_fit === "içinde" ? "bg-emerald-700" : r.price_fit === "üstünde" ? "bg-rose-600" : "bg-sky-600")}
