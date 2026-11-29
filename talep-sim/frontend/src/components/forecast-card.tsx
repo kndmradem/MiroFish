@@ -1,12 +1,11 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import type { EChartsOption } from "echarts";
 
 import type { RegionPredictionResult } from "@/lib/api";
 import { usd } from "@/lib/api";
 
-const ReactECharts = dynamic(() => import("echarts-for-react"), { ssr: false });
+import { Chart as ReactECharts } from "@/components/ui/chart";
 
 const n = (v: number) => v.toLocaleString("tr-TR");
 

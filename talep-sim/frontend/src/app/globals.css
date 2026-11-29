@@ -6,7 +6,13 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-surface: var(--surface);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
@@ -30,25 +36,31 @@
 }
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  /* Mirror Worlds teması: sakin gri zemin, beyaz kartlar, tek vurgu rengi (lacivert-indigo). */
+  --radius: 0.75rem;
+  --background: oklch(0.982 0.003 255);
+  --surface: oklch(0.965 0.005 255);
+  --foreground: oklch(0.21 0.02 265);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.21 0.02 265);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.21 0.02 265);
+  --primary: oklch(0.46 0.19 268);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --brand: oklch(0.46 0.19 268);
+  --brand-soft: oklch(0.95 0.03 268);
+  --success: oklch(0.6 0.14 155);
+  --warning: oklch(0.72 0.15 70);
+  --secondary: oklch(0.955 0.008 260);
+  --secondary-foreground: oklch(0.28 0.03 265);
+  --muted: oklch(0.96 0.006 260);
+  --muted-foreground: oklch(0.52 0.02 262);
+  --accent: oklch(0.95 0.03 268);
+  --accent-foreground: oklch(0.3 0.12 268);
+  --destructive: oklch(0.577 0.215 27.3);
+  --border: oklch(0.915 0.008 260);
+  --input: oklch(0.9 0.01 260);
+  --ring: oklch(0.62 0.15 268);
 }
 
 .dark {
@@ -78,14 +90,16 @@
   }
   body {
     @apply bg-background text-foreground font-sans;
+    font-feature-settings: "cv11", "ss01";
   }
+  .tabular-nums, table { font-variant-numeric: tabular-nums; }
 }
 
 @media print {
   /* Yazdırınca yalnızca yönetici özeti (tek sayfa) basılır */
-  main > :first-child { display: none !important; }
-  main > section > :not(.print-summary) { display: none !important; }
+  body * { visibility: hidden !important; }
+  .print-summary, .print-summary * { visibility: visible !important; }
+  .print-summary { position: absolute; left: 0; top: 0; width: 100%; border: 0 !important; box-shadow: none !important; }
   .no-print { display: none !important; }
-  main { display: block !important; padding: 0 !important; }
   body { background: white !important; }
 }

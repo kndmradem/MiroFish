@@ -1,7 +1,6 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState } from "react";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import type { EChartsOption } from "echarts";
 import { ChevronDown, ChevronRight, Download, ExternalLink, RotateCcw } from "lucide-react";
@@ -21,7 +20,7 @@ import { ColorStrip, ColorsTab, ColorTable } from "./colors";
 import { AudienceChip } from "@/components/audience-card";
 import { AuditCard } from "@/components/audit-card";
 
-const ReactECharts = dynamic(() => import("echarts-for-react"), { ssr: false });
+import { Chart as ReactECharts } from "@/components/ui/chart";
 
 const BASIS_CLASS: Record<Basis, string> = {
   ajan: "border-violet-300 bg-violet-50 text-violet-800",
