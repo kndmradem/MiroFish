@@ -459,3 +459,23 @@ def test_ayni_varyant_iki_kez_alinmaz():
     vs, elenen = asyncio.run(R.varyant_uret(Tekrar(), "Hırka", "", 78, ul["AE"], M.acilar(ul["AE"], None, date(2026, 12, 3)),
                                             "Kadın", n=3))
     assert len({R._imza(v.metin) for v in vs}) == len(vs) == 2 and any("tekrar" in e for e in elenen)
+
+
+def test_reklam_ilk_dil_olmazsa_ulkenin_ikinci_diline_gecer():
+    class ArapcaYazamaz(_SahteLLM):
+        async def chat_json(self, system, prompt, retries=1):
+            if "metin yazarısın" in system and "Reklam dili: Arapça" in prompt:
+                return {"varyantlar": [{"aci": "sezon", "baslik": "Ramadan Aşkı", "metin": "Yeni kış hırkası hazır",
+                                        "ceviri": "Ramazan aşkı"}]}
+            if "metin yazarısın" in system:
+                return {"varyantlar": [
+                    {"aci": "sezon", "baslik": f"Winter warmth {i}", "metin": f"Soft knit cardigan for cool evenings {i}",
+                     "ceviri": f"Serin akşamlar için yumuşak hırka {i}", "onerilen_kitle": "25-40 kadın"} for i in "xyz"]}
+            return await super().chat_json(system, prompt, retries)
+    ul = {u.ulke: u for u in N.ulkeler()}
+    s = asyncio.run(R.reklam_testi(ArapcaYazamaz(), PanelStore(), ul["AE"], None, date(2026, 12, 3), "Hırka", panel=6))
+    assert s.varyantlar and all(v.dil == "İngilizce" for v in s.varyantlar)
+    assert any("diğer reklam dili İngilizce" in u for u in s.uyarilar)
+    zorla = asyncio.run(R.reklam_testi(ArapcaYazamaz(), PanelStore(), ul["AE"], None, date(2026, 12, 3), "Hırka",
+                                       panel=6, dil="Arapça"))
+    assert zorla.varyantlar == [] and any("test yapılamadı" in u for u in zorla.uyarilar)

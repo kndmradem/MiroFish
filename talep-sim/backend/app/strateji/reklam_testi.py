@@ -170,11 +170,16 @@ def ceviri_sorunu(ceviri: str) -> str:
     return ""
 
 
+def ulke_dilleri(u: Ulke) -> List[str]:
+    """ulkeler.csv'deki reklam dilleri, öncelik sırasıyla (ör. BAE: Arapça, İngilizce)."""
+    return [d.strip() for d in u.dil.split(";") if d.strip()] or ["İngilizce"]
+
+
 async def varyant_uret(llm, urun_adi: str, urun_ozeti: str, fiyat_usd: Optional[float], u: Ulke,
-                       acilar: List[M.MesajAcisi], kitle: str, n: int = 4, deneme: int = 3
-                       ) -> Tuple[List[Varyant], List[str]]:
+                       acilar: List[M.MesajAcisi], kitle: str, n: int = 4, deneme: int = 3,
+                       dil: Optional[str] = None) -> Tuple[List[Varyant], List[str]]:
     """Varyantları yazdırır; dili karışık ya da çevirisi Türkçe olmayanı eler ve eksik kalanı yeniden ister."""
-    dil = (u.dil.split(";")[0] or "İngilizce").strip()
+    dil = (dil or ulke_dilleri(u)[0]).strip()
     baslik = {a.anahtar: a.baslik for a in acilar}
     out: List[Varyant] = []
     elenen: List[str] = []
@@ -427,17 +432,29 @@ def en_dogru_kitle(kitle: List[KitleSatiri], kazanan: Optional[str], min_n: int 
 
 async def reklam_testi(llm, store: PanelStore, u: Ulke, nabiz: Optional[Nabiz], bugun: date, urun_adi: str,
                        urun_ozeti: str = "", fiyat_usd: Optional[float] = None, hedef_kitle: Optional[dict] = None,
-                       varyant_sayisi: int = 4, panel: int = 8, eszamanli: int = 2, yazar=None) -> ReklamTestiSonucu:
+                       varyant_sayisi: int = 4, panel: int = 8, eszamanli: int = 2, yazar=None,
+                       dil: Optional[str] = None) -> ReklamTestiSonucu:
     """`yazar`: reklam metnini yazan LLM (verilmezse `llm`). Yerel küçük model yabancı dilde zayıfsa daha güçlü bir
-    model yalnızca yazım için ayrılabilir (STRATEJI_YAZAR_LLM_* ortam değişkenleri)."""
+    model yalnızca yazım için ayrılabilir (STRATEJI_YAZAR_LLM_* ortam değişkenleri). `dil` verilmezse ülkenin ilk
+    reklam dili denenir; model o dilde en az iki geçerli varyant yazamazsa ülkenin sıradaki diline geçilir."""
     acilar = M.acilar(u, nabiz, bugun, urun_ozeti)
     sonuc = ReklamTestiSonucu(ulke=u.ulke, ad=u.ad, tarih=bugun.isoformat(), nabiz_id=nabiz.id if nabiz else None,
                               acilar=acilar, varyantlar=[], sonuclar=[])
     kitle_txt = (hedef_kitle or {}).get("label") or (hedef_kitle or {}).get("value") or ""
-    varyantlar, elenen = await varyant_uret(yazar or llm, urun_adi, urun_ozeti, fiyat_usd, u, acilar, kitle_txt, varyant_sayisi)
-    if elenen:
-        sonuc.uyarilar.append(f"Dil/çeviri kontrolünden geçemeyip yeniden yazdırılan taslak: {len(elenen)} "
-                              f"({'; '.join(elenen[:3])})")
+    diller = [dil] if dil else ulke_dilleri(u)
+    varyantlar: List[Varyant] = []
+    for i, d in enumerate(diller):
+        varyantlar, elenen = await varyant_uret(yazar or llm, urun_adi, urun_ozeti, fiyat_usd, u, acilar, kitle_txt,
+                                                varyant_sayisi, dil=d)
+        if elenen:
+            sonuc.uyarilar.append(f"{d}: dil/çeviri kontrolünden geçemeyip yeniden yazdırılan taslak: {len(elenen)} "
+                                  f"({'; '.join(elenen[:3])})")
+        if len(varyantlar) >= 2:
+            if i > 0:
+                sonuc.uyarilar.append(f"Model {', '.join(diller[:i])} dilinde geçerli reklam yazamadı; test ülkenin "
+                                      f"diğer reklam dili {d} ile yapıldı. {diller[0]} reklam için daha güçlü bir yazar "
+                                      "model gerekir (STRATEJI_YAZAR_LLM_*).")
+            break
     if len(varyantlar) < 2:
         sonuc.uyarilar.append("Model en az iki geçerli reklam varyantı üretemedi; test yapılamadı.")
         sonuc.varyantlar = varyantlar

@@ -88,6 +88,7 @@ class ReklamTestiIstegi(BaseModel):
     varyant_sayisi: int = Field(4, ge=2, le=6)
     panel: Optional[int] = Field(None, ge=4, le=30)
     bugun: Optional[date] = None
+    dil: Optional[str] = None   # boşsa ülkenin dilleri sırayla denenir
 
 
 def _test_llm():
@@ -120,7 +121,8 @@ async def reklam_testi(ist: ReklamTestiIstegi) -> R.ReklamTestiSonucu:
     try:
         return await R.reklam_testi(llm, panel_store(cfg), ul[ist.ulke], _nabiz(ist.nabiz_id), ist.bugun or date.today(),
                                     ist.urun_adi, ist.urun_ozeti, ist.fiyat_usd, ist.hedef_kitle, ist.varyant_sayisi,
-                                    ist.panel or min(cfg.panel_size, 12), cfg.panel_concurrency, yazar)
+                                    ist.panel or min(cfg.panel_size, 12), cfg.panel_concurrency, yazar,
+                                    ist.dil)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Reklam testi yapılamadı: {str(e)[:300]}") from e
 
