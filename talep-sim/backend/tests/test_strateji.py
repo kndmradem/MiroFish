@@ -502,3 +502,13 @@ def test_uydurma_indirim_elenir():
     from app.strateji.reklam_testi import uydurma_teklif
     assert uydurma_teklif("Order now & enjoy 15% off.") and uydurma_teklif("Limited time offer!")
     assert uydurma_teklif("خصم لفترة") and not uydurma_teklif("Stay warm this winter with our soft cardigan.")
+
+
+def test_anthropic_yazar_istemcisi():
+    from app.services.llm import AnthropicClient
+
+    def h(req):
+        assert req.headers["x-api-key"] == "k" and req.url.path == "/v1/messages"
+        return httpx.Response(200, json={"content": [{"type": "text", "text": '{"varyantlar": []}'}]})
+    c = AnthropicClient("k", "claude-sonnet-5-5", client=httpx.AsyncClient(transport=httpx.MockTransport(h)))
+    assert asyncio.run(c.chat_json("s", "p")) == {"varyantlar": []}

@@ -59,3 +59,34 @@ class LLMClient:
                 if isinstance(e, LLMError) and str(e).startswith("HTTP 4"):
                     break  # istemci hatası tekrarla düzelmez
         raise LLMError(f"LLM çağrısı başarısız: {last}") from last
+
+
+class AnthropicClient:
+    """Anthropic Messages API ile `chat_json` (yalnızca reklam metni gibi kısa yazım işleri için)."""
+
+    URL = "https://api.anthropic.com/v1/messages"
+
+    def __init__(self, api_key: str, model: str, client: Optional[httpx.AsyncClient] = None, timeout: float = 120):
+        self.api_key, self.model = api_key, model
+        self.client = client or httpx.AsyncClient(timeout=timeout)
+
+    async def chat_json(self, system: str, prompt: str, retries: int = 1):
+        last: Optional[Exception] = None
+        for _ in range(1 + retries):
+            try:
+                resp = await self.client.post(
+                    self.URL,
+                    headers={"x-api-key": self.api_key, "anthropic-version": "2023-06-01",
+                             "content-type": "application/json"},
+                    json={"model": self.model, "max_tokens": 2000, "system": system + "\nYalnızca geçerli JSON döndür.",
+                          "messages": [{"role": "user", "content": prompt}]},
+                )
+                if resp.status_code >= 400:
+                    raise LLMError(http_error_text(resp))
+                text = "".join(b.get("text", "") for b in resp.json().get("content", []) if b.get("type") == "text")
+                return extract_json(text)
+            except (httpx.HTTPError, KeyError, IndexError, LLMError, ValueError) as e:
+                last = e if str(e) else LLMError(type(e).__name__)
+                if isinstance(e, LLMError) and str(e).startswith("HTTP 4"):
+                    break
+        raise LLMError(f"LLM çağrısı başarısız: {last}") from last

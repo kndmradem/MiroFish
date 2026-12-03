@@ -101,6 +101,23 @@ def _test_llm():
     return LLMClient(settings.llm_api_key or "local", base, settings.panel_llm_model or settings.llm_model), settings
 
 
+def _yazar_llm(cfg):
+    """Reklam metni için ayrı (daha güçlü) model, isteğe bağlı. Model adı claude- ile başlıyorsa Anthropic API'si
+    kullanılır (anahtar: STRATEJI_YAZAR_LLM_API_KEY ya da ANTHROPIC_API_KEY); ajanlar yerel modelde kalır."""
+    model = os.environ.get("STRATEJI_YAZAR_LLM_MODEL", "").strip()
+    if not model:
+        return None
+    from ..services.llm import AnthropicClient, LLMClient
+    anahtar = os.environ.get("STRATEJI_YAZAR_LLM_API_KEY") or ""
+    if model.startswith("claude") and not os.environ.get("STRATEJI_YAZAR_LLM_BASE_URL"):
+        anahtar = anahtar or os.environ.get("ANTHROPIC_API_KEY", "")
+        if not anahtar:
+            raise HTTPException(status_code=503, detail="Claude yazar modeli için API anahtarı yok (STRATEJI_YAZAR_LLM_API_KEY)")
+        return AnthropicClient(anahtar, model)
+    return LLMClient(anahtar or cfg.llm_api_key or "local",
+                     os.environ.get("STRATEJI_YAZAR_LLM_BASE_URL") or cfg.llm_base_url, model)
+
+
 @router.post("/reklam-testi", response_model=R.ReklamTestiSonucu)
 async def reklam_testi(ist: ReklamTestiIstegi) -> R.ReklamTestiSonucu:
     """Reklam varyantlarını yazar [L], ülke panelindeki ajanlara gösterip puanlatır [S], en iyi reklamı ve kitleyi
@@ -113,11 +130,7 @@ async def reklam_testi(ist: ReklamTestiIstegi) -> R.ReklamTestiSonucu:
         raise HTTPException(status_code=503, detail="Reklam testi için LLM ayarlı değil (LLM_BASE_URL / LLM_MODEL_NAME)")
     from ..main import panel_store
     yazar = None
-    if os.environ.get("STRATEJI_YAZAR_LLM_MODEL"):   # reklam metni için ayrı (daha güçlü) model, isteğe bağlı
-        from ..services.llm import LLMClient
-        yazar = LLMClient(os.environ.get("STRATEJI_YAZAR_LLM_API_KEY") or cfg.llm_api_key or "local",
-                          os.environ.get("STRATEJI_YAZAR_LLM_BASE_URL") or cfg.llm_base_url,
-                          os.environ["STRATEJI_YAZAR_LLM_MODEL"])
+    yazar = _yazar_llm(cfg)
     try:
         return await R.reklam_testi(llm, panel_store(cfg), ul[ist.ulke], _nabiz(ist.nabiz_id), ist.bugun or date.today(),
                                     ist.urun_adi, ist.urun_ozeti, ist.fiyat_usd, ist.hedef_kitle, ist.varyant_sayisi,
