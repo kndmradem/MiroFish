@@ -338,7 +338,7 @@ class _SahteLLM:
         self.n += 1
         if "metin yazarısın" in system and "Reklam dili: Rusça" not in prompt:
             return {"varyantlar": [{"aci": "sezon", "baslik": f"Qış üçün {i}", "metin": f"Yeni qış parçası {i}, hər gün rahat.",
-                                    "ceviri": "Kış için yeni parça"} for i in "abc"]}
+                                    "ceviri": "Kış için yeni parça", "onerilen_kitle": "genç"} for i in "abc"]}
         if "metin yazarısın" in system:
             return {"varyantlar": [
                 {"aci": "deger", "baslik": "Надолго", "metin": "Качество, которое служит годами.", "ceviri": "Uzun ömür",
@@ -427,9 +427,9 @@ def test_reklam_dil_kontrolu_karisik_metni_eler_ve_yeniden_ister():
                                         "ceviri": "New winter piece"}]}
             if "metin yazarısın" in system:
                 return {"varyantlar": [{"aci": "sezon", "baslik": "دفء الشتاء", "metin": "قطعة خفيفة لأمسيات الشتاء",
-                                        "ceviri": "Kış akşamları için hafif parça"},
+                                        "ceviri": "Kış akşamları için hafif parça", "onerilen_kitle": "kadın"},
                                        {"aci": "sezon", "baslik": "أناقة يومية", "metin": "تفاصيل حياكة مميزة",
-                                        "ceviri": "Her gün şıklık, özel örgü detayı"}]}
+                                        "ceviri": "Her gün şıklık, özel örgü detayı", "onerilen_kitle": "kadın"}]}
             return await super().chat_json(system, prompt, retries)
     ul = {u.ulke: u for u in N.ulkeler()}
     vs, elenen = asyncio.run(R.varyant_uret(Karisik(), "Hırka", "", 78, ul["AE"], M.acilar(ul["AE"], None, date(2026, 12, 3)),
@@ -496,3 +496,9 @@ def test_ingilizce_reklamda_turkce_urun_adi_elenir():
     vs, elenen = asyncio.run(R.varyant_uret(Cevirmez(), "Polo yaka", "", 78, ul["US"],
                                             M.acilar(ul["US"], None, date(2026, 12, 3)), "Kadın", n=2, deneme=1))
     assert vs == [] and "çevrilmemiş" in elenen[0]
+
+
+def test_uydurma_indirim_elenir():
+    from app.strateji.reklam_testi import uydurma_teklif
+    assert uydurma_teklif("Order now & enjoy 15% off.") and uydurma_teklif("Limited time offer!")
+    assert uydurma_teklif("خصم لفترة") and not uydurma_teklif("Stay warm this winter with our soft cardigan.")

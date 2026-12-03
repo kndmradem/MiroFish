@@ -13,6 +13,7 @@ Akış (ülke başına):
 Panel küçüktür (varsayılan 8-12 kişi): sonuçlar kesin değil, yön göstericidir; ekranda aralık ve n yazar.
 """
 import asyncio
+import re
 import hashlib
 import random
 from datetime import date
@@ -118,7 +119,8 @@ def varyant_istemi(urun_adi: str, urun_ozeti: str, fiyat_usd: Optional[float], u
             "Türkçe tek cümleyle 'onerilen_kitle' alanına yaz (yaş, yaşam tarzı, alım nedeni; boş bırakma). KURALLAR: her varyantın "
             "başlığı ve metni diğerlerinden farklı olsun (aynı metni tekrar etme); başlık ve metin tamamen {dil} olsun, "
             "içine Türkçe ya da başka dilden kelime karıştırma; ürünün adını da {dil} karşılığıyla yaz (Türkçe ürün adını aynen "
-            "kullanma); başlık bu ürüne uysun (başka ürün türünü çağrıştırmasın); 'ceviri' alanı reklamın TÜRKÇE çevirisi olsun (İngilizce "
+            "kullanma); başlık bu ürüne uysun (başka ürün türünü çağrıştırmasın); "
+            "indirim, yüzde, ücretsiz kargo, 'sınırlı süre' gibi verilmemiş bir kampanya vaadi yazma; 'ceviri' alanı reklamın TÜRKÇE çevirisi olsun (İngilizce "
             "değil); takvim tarihleri yaklaşık olduğu için reklama gün/ay tarihi yazma. Şema: "
             '{"varyantlar": [{"aci": str, "baslik": str, "metin": str, "ceviri": str, "onerilen_kitle": str}]}'
             ).replace("{dil}", dil)
@@ -160,6 +162,16 @@ def dil_sorunu(metin: str, dil: str) -> str:
     if dil not in ("Türkçe", "Azerbaycan Türkçesi") and (kel & _TR_KELIME or (yazi != "latin" and set(metin) & _TR_HARF)):
         return f"{dil} metinde Türkçe kelime var"
     return ""
+
+
+_TEKLIF = re.compile(r"\d+\s*%|%\s*\d+|\b(off|discount|sale|limited[- ]time|free shipping|indirim|скидк\w*|خصم|تخفيض)\b",
+                     re.IGNORECASE)
+
+
+def uydurma_teklif(metin: str) -> str:
+    """Kullanıcı kampanya girmedi: indirim/süre sınırı vaadi uydurmadır, yayına girerse yanıltır."""
+    m = _TEKLIF.search(metin)
+    return f"girilmemiş bir indirim/kampanya vaat ediyor ('{m.group(0)}')" if m else ""
 
 
 def _kelimeler(x: str) -> set:
@@ -215,6 +227,10 @@ async def varyant_uret(llm, urun_adi: str, urun_ozeti: str, fiyat_usd: Optional[
                 kalan = [w for w in ad if w in _kelimeler(f"{t['baslik']} {t['metin']}")]
                 if kalan:
                     sorun = f"Türkçe ürün adı çevrilmemiş ('{kalan[0]}')"
+            if not sorun:
+                sorun = uydurma_teklif(f"{t['baslik']} {t['metin']}")
+            if not sorun and not str(t.get("onerilen_kitle", "")).strip():
+                sorun = "önerilen kitle boş"
             imza = _imza(str(t["metin"]))
             if not sorun and any(_imza(v.metin) == imza or _imza(v.baslik) == _imza(str(t["baslik"])) for v in out):
                 sorun = "önceki bir varyantla aynı (tekrar)"
