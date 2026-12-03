@@ -117,7 +117,8 @@ def varyant_istemi(urun_adi: str, urun_ozeti: str, fiyat_usd: Optional[float], u
             "yönelt). Başlık en çok 40, metin en çok 125 karakter, ikisi de {dil}. Her varyant için kimi hedeflediğini "
             "Türkçe tek cümleyle 'onerilen_kitle' alanına yaz (yaş, yaşam tarzı, alım nedeni; boş bırakma). KURALLAR: her varyantın "
             "başlığı ve metni diğerlerinden farklı olsun (aynı metni tekrar etme); başlık ve metin tamamen {dil} olsun, "
-            "içine Türkçe ya da başka dilden kelime karıştırma; 'ceviri' alanı reklamın TÜRKÇE çevirisi olsun (İngilizce "
+            "içine Türkçe ya da başka dilden kelime karıştırma; ürünün adını da {dil} karşılığıyla yaz (Türkçe ürün adını aynen "
+            "kullanma); başlık bu ürüne uysun (başka ürün türünü çağrıştırmasın); 'ceviri' alanı reklamın TÜRKÇE çevirisi olsun (İngilizce "
             "değil); takvim tarihleri yaklaşık olduğu için reklama gün/ay tarihi yazma. Şema: "
             '{"varyantlar": [{"aci": str, "baslik": str, "metin": str, "ceviri": str, "onerilen_kitle": str}]}'
             ).replace("{dil}", dil)
@@ -152,9 +153,17 @@ def dil_sorunu(metin: str, dil: str) -> str:
         if len({y for y in (_harf_yazisi(c) for c in w) if y}) > 1:
             return f"'{w}' kelimesinde iki alfabe karışmış"
     kel = {w.strip(".,!?:;\"'").lower() for w in metin.split()}
+    if dil == "İngilizce":   # İngilizcede ç, ğ, ı, ö, ş, ü yok: varsa Türkçe kelime sızmıştır (ör. "New hırka")
+        tr = [w for w in metin.split() if set(w) & _TR_HARF]
+        if tr:
+            return f"İngilizce metinde Türkçe kelime var ('{tr[0].strip('.,!?:;')}')"
     if dil not in ("Türkçe", "Azerbaycan Türkçesi") and (kel & _TR_KELIME or (yazi != "latin" and set(metin) & _TR_HARF)):
         return f"{dil} metinde Türkçe kelime var"
     return ""
+
+
+def _kelimeler(x: str) -> set:
+    return {w.strip(".,!?:;\"'()").lower() for w in x.split()}
 
 
 def _imza(x: str) -> str:
@@ -201,6 +210,11 @@ async def varyant_uret(llm, urun_adi: str, urun_ozeti: str, fiyat_usd: Optional[
             if not isinstance(t, dict) or not str(t.get("baslik", "")).strip() or not str(t.get("metin", "")).strip():
                 continue
             sorun = dil_sorunu(f"{t['baslik']} {t['metin']}", dil) or ceviri_sorunu(str(t.get("ceviri", "")))
+            if not sorun and dil not in ("Türkçe", "Azerbaycan Türkçesi"):   # ürün adı çevrilmeden kalmış mı
+                ad = [w for w in _kelimeler(urun_adi) if len(w) > 3]
+                kalan = [w for w in ad if w in _kelimeler(f"{t['baslik']} {t['metin']}")]
+                if kalan:
+                    sorun = f"Türkçe ürün adı çevrilmemiş ('{kalan[0]}')"
             imza = _imza(str(t["metin"]))
             if not sorun and any(_imza(v.metin) == imza or _imza(v.baslik) == _imza(str(t["baslik"])) for v in out):
                 sorun = "önceki bir varyantla aynı (tekrar)"

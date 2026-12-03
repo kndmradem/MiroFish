@@ -479,3 +479,20 @@ def test_reklam_ilk_dil_olmazsa_ulkenin_ikinci_diline_gecer():
     zorla = asyncio.run(R.reklam_testi(ArapcaYazamaz(), PanelStore(), ul["AE"], None, date(2026, 12, 3), "Hırka",
                                        panel=6, dil="Arapça"))
     assert zorla.varyantlar == [] and any("test yapılamadı" in u for u in zorla.uyarilar)
+
+
+def test_ingilizce_reklamda_turkce_urun_adi_elenir():
+    from app.strateji.reklam_testi import dil_sorunu
+    assert "hırka" in dil_sorunu("Complete your winter look. New hırka for the season.", "İngilizce")
+    assert not dil_sorunu("Complete your winter look. New cardigan for the season.", "İngilizce")
+
+    class Cevirmez(_SahteLLM):
+        async def chat_json(self, system, prompt, retries=1):
+            if "metin yazarısın" in system:
+                return {"varyantlar": [{"aci": "sezon", "baslik": "Winter", "metin": "New yaka shirt now",
+                                        "ceviri": "Yeni örme hırka", "onerilen_kitle": "kadın"}]}
+            return await super().chat_json(system, prompt, retries)
+    ul = {u.ulke: u for u in N.ulkeler()}
+    vs, elenen = asyncio.run(R.varyant_uret(Cevirmez(), "Polo yaka", "", 78, ul["US"],
+                                            M.acilar(ul["US"], None, date(2026, 12, 3)), "Kadın", n=2, deneme=1))
+    assert vs == [] and "çevrilmemiş" in elenen[0]
