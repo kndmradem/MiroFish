@@ -115,7 +115,8 @@ def varyant_istemi(urun_adi: str, urun_ozeti: str, fiyat_usd: Optional[float], u
             f"Mesaj açıları (bugünkü piyasa verisinden):\n{satir}\n\n"
             f"{n} reklam varyantı yaz. Her biri bir açıya dayansın (açılar bitince en güçlü açıyı farklı bir kitleye "
             "yönelt). Başlık en çok 40, metin en çok 125 karakter, ikisi de {dil}. Her varyant için kimi hedeflediğini "
-            "Türkçe tek cümleyle yaz (yaş, yaşam tarzı, alım nedeni). KURALLAR: başlık ve metin tamamen {dil} olsun, "
+            "Türkçe tek cümleyle 'onerilen_kitle' alanına yaz (yaş, yaşam tarzı, alım nedeni; boş bırakma). KURALLAR: her varyantın "
+            "başlığı ve metni diğerlerinden farklı olsun (aynı metni tekrar etme); başlık ve metin tamamen {dil} olsun, "
             "içine Türkçe ya da başka dilden kelime karıştırma; 'ceviri' alanı reklamın TÜRKÇE çevirisi olsun (İngilizce "
             "değil); takvim tarihleri yaklaşık olduğu için reklama gün/ay tarihi yazma. Şema: "
             '{"varyantlar": [{"aci": str, "baslik": str, "metin": str, "ceviri": str, "onerilen_kitle": str}]}'
@@ -156,6 +157,10 @@ def dil_sorunu(metin: str, dil: str) -> str:
     return ""
 
 
+def _imza(x: str) -> str:
+    return "".join(c for c in x.lower() if c.isalnum())
+
+
 def ceviri_sorunu(ceviri: str) -> str:
     if not ceviri.strip():
         return "Türkçe çeviri yok"
@@ -191,6 +196,9 @@ async def varyant_uret(llm, urun_adi: str, urun_ozeti: str, fiyat_usd: Optional[
             if not isinstance(t, dict) or not str(t.get("baslik", "")).strip() or not str(t.get("metin", "")).strip():
                 continue
             sorun = dil_sorunu(f"{t['baslik']} {t['metin']}", dil) or ceviri_sorunu(str(t.get("ceviri", "")))
+            imza = _imza(str(t["metin"]))
+            if not sorun and any(_imza(v.metin) == imza or _imza(v.baslik) == _imza(str(t["baslik"])) for v in out):
+                sorun = "önceki bir varyantla aynı (tekrar)"
             if sorun:
                 elenen.append(f'"{str(t["baslik"])[:30]}": {sorun}')
                 continue
@@ -233,7 +241,10 @@ def ulke_paneli(store: PanelStore, u: Ulke, n: int, seed: str, hedef_kitle: Opti
     if uyarlanan and yerel:
         notlar.append(f"{ana} için uyarlanan segmentler: " + ", ".join(uyarlanan) + " [K]")
     if plan:
-        notlar.append(f"Panel ürünün hedef kitlesine göre kuruldu: {hedef_kitle.get('label') or hedef_kitle.get('value')}")
+        hediye = sum(1 for m in uyeler if m.buyer_role == "hediye")
+        notlar.append(f"Panel ürünün hedef kitlesine göre kuruldu: {hedef_kitle.get('label') or hedef_kitle.get('value')}"
+                      + (f"; {hediye} kişi ürünü kendisi için değil yakınına hediye olarak değerlendiriyor (karşı cins "
+                         "alıcı payı, bölge dağılımından)" if hediye else ""))
     notlar.append(f"Persona kütüphanesi: {lib.region} {lib.version} ({lib.as_of})")
     return uyeler, notlar
 
@@ -416,12 +427,14 @@ def en_dogru_kitle(kitle: List[KitleSatiri], kazanan: Optional[str], min_n: int 
 
 async def reklam_testi(llm, store: PanelStore, u: Ulke, nabiz: Optional[Nabiz], bugun: date, urun_adi: str,
                        urun_ozeti: str = "", fiyat_usd: Optional[float] = None, hedef_kitle: Optional[dict] = None,
-                       varyant_sayisi: int = 4, panel: int = 8, eszamanli: int = 2) -> ReklamTestiSonucu:
+                       varyant_sayisi: int = 4, panel: int = 8, eszamanli: int = 2, yazar=None) -> ReklamTestiSonucu:
+    """`yazar`: reklam metnini yazan LLM (verilmezse `llm`). Yerel küçük model yabancı dilde zayıfsa daha güçlü bir
+    model yalnızca yazım için ayrılabilir (STRATEJI_YAZAR_LLM_* ortam değişkenleri)."""
     acilar = M.acilar(u, nabiz, bugun, urun_ozeti)
     sonuc = ReklamTestiSonucu(ulke=u.ulke, ad=u.ad, tarih=bugun.isoformat(), nabiz_id=nabiz.id if nabiz else None,
                               acilar=acilar, varyantlar=[], sonuclar=[])
     kitle_txt = (hedef_kitle or {}).get("label") or (hedef_kitle or {}).get("value") or ""
-    varyantlar, elenen = await varyant_uret(llm, urun_adi, urun_ozeti, fiyat_usd, u, acilar, kitle_txt, varyant_sayisi)
+    varyantlar, elenen = await varyant_uret(yazar or llm, urun_adi, urun_ozeti, fiyat_usd, u, acilar, kitle_txt, varyant_sayisi)
     if elenen:
         sonuc.uyarilar.append(f"Dil/çeviri kontrolünden geçemeyip yeniden yazdırılan taslak: {len(elenen)} "
                               f"({'; '.join(elenen[:3])})")
@@ -444,7 +457,8 @@ async def reklam_testi(llm, store: PanelStore, u: Ulke, nabiz: Optional[Nabiz], 
     sonuc.en_dogru_kitle = en_dogru_kitle(sonuc.hedef_kitle, sonuc.kazanan)
     sonuc.uyarilar.append(f"Panel {len(cevaplar)} kişi: puanlar yön gösterir, kesin tıklama/satış oranı değildir. "
                           "Kazanan reklam gerçek kampanyada küçük bütçeyle doğrulanmalı.")
-    sonuc.uyarilar.append("Reklam metinleri yapay zekâ ile yazıldı [L]: yayından önce ana dili konuşan biri kontrol etmeli.")
+    sonuc.uyarilar.append(f"Reklam metinleri yapay zekâ ile yazıldı [L] ({getattr(yazar or llm, 'model', 'model')}): "
+                          "yayından önce ana dili konuşan biri dil ve anlamı kontrol etmeli.")
     if gecersiz:
         sonuc.uyarilar.append(f"{gecersiz} ajanın cevabı eksik/bozuk olduğu için sayılmadı.")
     return sonuc

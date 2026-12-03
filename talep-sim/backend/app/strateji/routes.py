@@ -1,5 +1,6 @@
 """Pazara giriş stratejisi API'si (S1: piyasa nabzı + ülke sıralaması)."""
 import asyncio
+import os
 from datetime import date
 from typing import List, Optional
 
@@ -110,10 +111,16 @@ async def reklam_testi(ist: ReklamTestiIstegi) -> R.ReklamTestiSonucu:
     if llm is None:
         raise HTTPException(status_code=503, detail="Reklam testi için LLM ayarlı değil (LLM_BASE_URL / LLM_MODEL_NAME)")
     from ..main import panel_store
+    yazar = None
+    if os.environ.get("STRATEJI_YAZAR_LLM_MODEL"):   # reklam metni için ayrı (daha güçlü) model, isteğe bağlı
+        from ..services.llm import LLMClient
+        yazar = LLMClient(os.environ.get("STRATEJI_YAZAR_LLM_API_KEY") or cfg.llm_api_key or "local",
+                          os.environ.get("STRATEJI_YAZAR_LLM_BASE_URL") or cfg.llm_base_url,
+                          os.environ["STRATEJI_YAZAR_LLM_MODEL"])
     try:
         return await R.reklam_testi(llm, panel_store(cfg), ul[ist.ulke], _nabiz(ist.nabiz_id), ist.bugun or date.today(),
                                     ist.urun_adi, ist.urun_ozeti, ist.fiyat_usd, ist.hedef_kitle, ist.varyant_sayisi,
-                                    ist.panel or min(cfg.panel_size, 12), cfg.panel_concurrency)
+                                    ist.panel or min(cfg.panel_size, 12), cfg.panel_concurrency, yazar)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Reklam testi yapılamadı: {str(e)[:300]}") from e
 

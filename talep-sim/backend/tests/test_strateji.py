@@ -337,8 +337,8 @@ class _SahteLLM:
     async def chat_json(self, system, prompt, retries=1):
         self.n += 1
         if "metin yazarısın" in system and "Reklam dili: Rusça" not in prompt:
-            return {"varyantlar": [{"aci": "sezon", "baslik": "Qış üçün", "metin": "Yeni qış parçası, hər gün rahat.",
-                                    "ceviri": "Kış için yeni parça"}] * 3}
+            return {"varyantlar": [{"aci": "sezon", "baslik": f"Qış üçün {i}", "metin": f"Yeni qış parçası {i}, hər gün rahat.",
+                                    "ceviri": "Kış için yeni parça"} for i in "abc"]}
         if "metin yazarısın" in system:
             return {"varyantlar": [
                 {"aci": "deger", "baslik": "Надолго", "metin": "Качество, которое служит годами.", "ceviri": "Uzun ömür",
@@ -361,9 +361,9 @@ def test_reklam_testi_varyant_panel_ve_kitle():
     llm = _SahteLLM()
     s = asyncio.run(R.reklam_testi(llm, PanelStore(), ul["KZ"], _nabiz_4(), date(2026, 12, 3), "Örnek hırka",
                                    "yün karışımlı hırka", 55, None, varyant_sayisi=4, panel=10))
-    assert [v.id for v in s.varyantlar] == ["A", "B", "C", "D"] and all(v.dayanak == ["L"] for v in s.varyantlar)
+    assert [v.id for v in s.varyantlar] == ["A", "B", "C"] and all(v.dayanak == ["L"] for v in s.varyantlar)
     assert len(s.cevaplar) == 10 and s.gecersiz == 0
-    assert s.sonuclar[0].satin_alma >= s.sonuclar[-1].satin_alma and s.sonuclar[-1].id == "D"
+    assert s.sonuclar[0].satin_alma >= s.sonuclar[-1].satin_alma and s.sonuclar[-1].id == "C"
     r0 = s.sonuclar[0]
     assert r0.satin_alma_p10 <= r0.satin_alma <= r0.satin_alma_p90
     assert 0 < s.kazanan_saglamlik <= 1 and s.saglamlik_cumlesi
@@ -443,3 +443,19 @@ def test_en_dogru_kitle_kazanani_secmeyen_segmenti_eslestirmez():
     c = R.en_dogru_kitle(k, "B")
     assert c.startswith("Reklam B en çok Genç (Doha)") and "Lüks (Dubai) → Reklam A" in c
     assert "hiçbir segment" in R.en_dogru_kitle(k[:1], "B")
+
+
+def test_ayni_varyant_iki_kez_alinmaz():
+    class Tekrar(_SahteLLM):
+        async def chat_json(self, system, prompt, retries=1):
+            if "metin yazarısın" in system:
+                v = {"aci": "sezon", "baslik": "شتاء جديد", "metin": "احضري لشتائك الجديد", "ceviri": "Kış için hazır ol",
+                     "onerilen_kitle": "25-40 kadın"}
+                w = {"aci": "sezon", "baslik": "أناقة يومية", "metin": "تفاصيل حياكة مميزة", "ceviri": "Her gün şıklık",
+                     "onerilen_kitle": "30-45 kadın"}
+                return {"varyantlar": [v, dict(v), w]}
+            return await super().chat_json(system, prompt, retries)
+    ul = {u.ulke: u for u in N.ulkeler()}
+    vs, elenen = asyncio.run(R.varyant_uret(Tekrar(), "Hırka", "", 78, ul["AE"], M.acilar(ul["AE"], None, date(2026, 12, 3)),
+                                            "Kadın", n=3))
+    assert len({R._imza(v.metin) for v in vs}) == len(vs) == 2 and any("tekrar" in e for e in elenen)
