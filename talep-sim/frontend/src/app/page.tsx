@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Calculator, ChevronDown, Sparkles, ImageIcon, LayoutDashboard, Loader2, Megaphone, ShieldCheck, Tag, TrendingUp } from "lucide-react";
+import { Calculator, ChevronDown, Globe2, Sparkles, ImageIcon, LayoutDashboard, Loader2, Megaphone, ShieldCheck, Tag, TrendingUp } from "lucide-react";
 
 import { BrandPanel, SourceBadge } from "@/components/brand-panel";
 import { applyProgress, initialProgress, ProgressPanel, type ProgressState } from "@/components/progress-panel";
@@ -31,6 +31,7 @@ import { BOLUM_SEKME } from "@/lib/bolumler";
 import { itemPrediction, type CollectionContext } from "@/lib/collection-api";
 import { useAsistanBaglam } from "@/components/asistan/asistan";
 import { gitIstegiDinle } from "@/lib/asistan-api";
+import { sonAnaliziKaydet } from "@/lib/strateji-api";
 import { predictStream, REGIONS, resumeRun, savedRun, type StreamHandlers, TIER_LABEL, try_, usd, type BrandProfile, type PredictionResponse, type RegionCode } from "@/lib/api";
 
 export default function Dashboard() {
@@ -107,6 +108,9 @@ export default function Dashboard() {
       .catch((err) => setError(err instanceof Error ? err.message : String(err)))
       .finally(() => { setLoading(false); setProgress(null); });
   }, []);
+
+  // Pazara giriş ekranı son analizi kullanır
+  useEffect(() => { if (result) sonAnaliziKaydet(result, productName); }, [result, productName]);
 
   // Asistan: ekrandaki sonucu okur; "ekrana git" isteğinde bölgeyi seçip ilgili sekmeyi açar ve bölüme kaydırır
   useAsistanBaglam({ tur: "tekli", sonuc: result ?? undefined });
@@ -438,6 +442,11 @@ export default function Dashboard() {
               </p>
             )}
             <RegionOverview result={result} active={chartRegion} onSelect={setChartRegion} />
+            <div className="no-print flex justify-end">
+              <Button asChild variant="outline" size="sm">
+                <Link href="/pazara-giris"><Globe2 />Bu ürünle pazara giriş stratejisi</Link>
+              </Button>
+            </div>
             <div id="denetim" className="scroll-mt-16"><AuditCard rapor={result.denetim} /></div>
 
             <Tabs value={tab} onValueChange={setTab} className="gap-5">

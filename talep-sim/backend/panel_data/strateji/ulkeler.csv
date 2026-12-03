@@ -1,0 +1,17 @@
+ulke,ad,bolge,para_birimi,eurostat,giris_kolayligi,giris_gerekce,giris_dogrulandi
+DE,Almanya,EU,EUR,DE,70,"AB-Türkiye gümrük birliği (sanayi ürünü giyimde gümrük vergisi yok), kara yoluyla 3-6 gün; AB'de 1 Tem 2026'dan beri 150 EUR altı B2C gönderide kalem başı 3 EUR vergi",hayir
+NL,Hollanda,EU,EUR,NL,70,"AB-Türkiye gümrük birliği, Rotterdam üzerinden lojistik kolay; 150 EUR altı B2C gönderide kalem başı 3 EUR vergi",hayir
+FR,Fransa,EU,EUR,FR,65,"AB-Türkiye gümrük birliği; Fransızca içerik gerekir; 150 EUR altı B2C gönderide kalem başı 3 EUR vergi",hayir
+IT,İtalya,EU,EUR,IT,60,"AB-Türkiye gümrük birliği; yerli üretici rekabeti yüksek; İtalyanca içerik gerekir",hayir
+ES,İspanya,EU,EUR,ES,60,"AB-Türkiye gümrük birliği; İspanyolca içerik gerekir",hayir
+PL,Polonya,EU,PLN,PL,60,"AB-Türkiye gümrük birliği; kara yoluyla yakın; Lehçe içerik gerekir",hayir
+AT,Avusturya,EU,EUR,AT,70,"AB-Türkiye gümrük birliği; Almanca içerik Almanya ile ortak",hayir
+BE,Belçika,EU,EUR,BE,65,"AB-Türkiye gümrük birliği; Fransızca/Felemenkçe içerik",hayir
+AE,BAE,MENA,AED,,60,"Gümrük vergisi var (oran doğrulanacak); Dubai lojistik merkezi; İngilizce/Arapça",hayir
+SA,Suudi Arabistan,MENA,SAR,,50,"Gümrük vergisi ve uygunluk belgesi şartları (doğrulanacak); Arapça içerik",hayir
+QA,Katar,MENA,QAR,,55,"Gümrük vergisi var (doğrulanacak); küçük pazar",hayir
+KZ,Kazakistan,CIS,KZT,,50,"Avrasya Ekonomik Birliği gümrük tarifesi (doğrulanacak); Rusça içerik",hayir
+AZ,Azerbaycan,CIS,AZN,,55,"Dil ve kültür yakınlığı; gümrük ve ödeme koşulları doğrulanacak",hayir
+UZ,Özbekistan,CIS,UZS,,45,"Lojistik uzun; gümrük koşulları doğrulanacak",hayir
+US,ABD,US,USD,,35,"Uzak lojistik; düşük değerli gönderi muafiyeti (de minimis) kaldırıldı (doğrulanacak); ek gümrük tarifeleri değişken",hayir
+TR,Türkiye,TR,TRY,TR,90,"İç pazar: gümrük yok, lojistik kısa",hayir

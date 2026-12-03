@@ -486,3 +486,8 @@ app.include_router(denetim_router)
 from .asistan.routes import router as asistan_router  # noqa: E402
 
 app.include_router(asistan_router)
+
+# Pazara giriş stratejisi (piyasa nabzı + ülke sıralaması)
+from .strateji.routes import router as strateji_router  # noqa: E402
+
+app.include_router(strateji_router)
