@@ -5,20 +5,26 @@ Puan dört bileşenden oluşur; her bileşen dayanağını taşır:
 - kar     [S][K] simülasyonun brüt marjı, kural eşiğiyle 0-100'e çevrilir
 - ivme    [A][W][K] piyasa nabzı: tüketici güveni düzeyi ve yönü, enflasyon (reel alım gücü)
 - giris   [K] gümrük, lojistik, dil; düzenlenebilir ülke dosyası (panel_data/strateji/ulkeler.csv)
+- zaman   [K] kampanya takvimi: giriş haftalarına denk gelen büyük indirim dönemi ceza, sonraki hediye/bayram artı
+
+Birim maliyet ve firma profili verilirse (S2) kâr bileşeni navlun, gümrük, KDV, komisyon ve iade düşülmüş net
+birim kârdan hesaplanır; ayrıca giriş dalgaları ve 1. dalga ülkeleri için kanal/test bütçesi planı üretilir.
 
 Sahte kesinlik yok: ağırlıklar 500 kez rastgele oynatılır, verisi olmayan bileşen geniş aralıktan çekilir ve
 her ülkenin ilk sırada kalma oranı ile sıra aralığı verilir. Fonksiyonlar saftır (test edilebilir).
 """
 import random
-from datetime import date
+from datetime import date, timedelta
 from typing import Dict, List, Optional, Tuple
 
 from pydantic import BaseModel, Field
 
+from . import plan as P
 from .nabiz import Gosterge, Nabiz, Ulke
 
-VARSAYILAN_AGIRLIK = {"talep": 30.0, "kar": 30.0, "ivme": 20.0, "giris": 20.0}
-BILESEN_AD = {"talep": "Talep uyumu", "kar": "Birim kâr", "ivme": "Pazar ivmesi", "giris": "Giriş kolaylığı"}
+VARSAYILAN_AGIRLIK = {"talep": 30.0, "kar": 30.0, "ivme": 15.0, "giris": 15.0, "zaman": 10.0}
+BILESEN_AD = {"talep": "Talep uyumu", "kar": "Birim kâr", "ivme": "Pazar ivmesi", "giris": "Giriş kolaylığı",
+              "zaman": "Zamanlama"}
 MARJ_ALT, MARJ_UST = 10.0, 60.0          # [K] marj %10 -> 0 puan, %60 -> 100 puan
 VERI_YOK_NOTR = 50.0                      # [K] verisi olmayan bileşen nötr kabul edilir (eksik veri avantaj sağlamasın)
 VERI_YOK_ARALIK = (35.0, 65.0)            # [K] verisi olmayan bileşen sağlamlık denemelerinde bu aralıktan çekilir
@@ -30,6 +36,8 @@ class BolgeSonucu(BaseModel):
     talep_skoru: float = Field(..., ge=0, le=100)
     fiyat_usd: Optional[float] = None
     marj_pct: Optional[float] = None
+    iade_alt_pct: Optional[float] = None
+    iade_ust_pct: Optional[float] = None
 
 
 class SiralamaIstegi(BaseModel):
@@ -38,6 +46,9 @@ class SiralamaIstegi(BaseModel):
     agirliklar: Optional[Dict[str, float]] = None
     urun_adi: str = ""
     nabiz_id: Optional[str] = None
+    birim_maliyet_usd: Optional[float] = Field(None, gt=0)
+    firma: Optional[P.FirmaProfili] = None
+    bugun: Optional[date] = None
     deneme: int = Field(500, ge=50, le=5000)
     tohum: int = 42
 
@@ -62,6 +73,7 @@ class UlkePuani(BaseModel):
     ilk_sira_orani: float
     sira_araligi: Tuple[int, int]
     uyarilar: List[str] = []
+    net_kar: Optional[P.NetKar] = None
 
 
 class SiralamaSonucu(BaseModel):
@@ -76,6 +88,10 @@ class SiralamaSonucu(BaseModel):
     yontem: List[str]
     degisiklikler: List[dict] = []
     guncellenmeli: bool = False
+    firma: Optional[P.FirmaProfili] = None
+    dalgalar: List[P.Dalga] = []
+    dalga_notlari: List[str] = []
+    kanal_planlari: List[P.KanalPlani] = []
 
 
 def _clip(x, lo, hi):
@@ -122,11 +138,23 @@ def ivme_bileseni(ulke: str, nabiz: Optional[Nabiz]) -> Bilesen:
                             "enflasyon 2,5 puanı aştıkça 3 kat ceza (en çok 25).")
 
 
-def bilesenler(u: Ulke, b: BolgeSonucu, nabiz: Optional[Nabiz]) -> List[Bilesen]:
+def bilesenler(u: Ulke, b: BolgeSonucu, nabiz: Optional[Nabiz], maliyet: Optional[float] = None,
+               firma: Optional[P.FirmaProfili] = None, bas: Optional[date] = None
+               ) -> Tuple[List[Bilesen], Optional[P.NetKar]]:
     talep = Bilesen(anahtar="talep", ad=BILESEN_AD["talep"], puan=round(b.talep_skoru, 1), dayanak=["S"],
                     aciklama=f"{b.bolge} bölgesinin simülasyon talep skoru. Simülasyon bölge düzeyinde; "
                              f"{u.ad} için aynı değer kullanıldı.")
-    if b.marj_pct is None:
+    nk = None
+    if maliyet and b.fiyat_usd:
+        iade = (b.iade_alt_pct, b.iade_ust_pct) if b.iade_alt_pct is not None and b.iade_ust_pct is not None else None
+        nk = P.net_kar(u.ulke, b.fiyat_usd, maliyet, (firma or P.FirmaProfili()).satis_modeli, nabiz, iade)
+    if nk:
+        kar = Bilesen(anahtar="kar", ad=BILESEN_AD["kar"], puan=P.kar_puani(nk), dayanak=["S", "K", "W"],
+                      aciklama=f"{nk.model.capitalize()}: ${nk.fiyat_usd:,.0f} fiyattan KDV, komisyon, kargo, gümrük, "
+                               f"iade ve maliyet düşülünce ürün başına ${nk.kar_alt:,.1f} ile ${nk.kar_ust:,.1f} "
+                               f"(net marj %{nk.marj_alt_pct:.0f}-{nk.marj_ust_pct:.0f}) kalıyor. Kural: net marj "
+                               f"%0 → 0 puan, %{P.NET_MARJ_TAM_PUAN:.0f} ve üstü → 100 puan.")
+    elif b.marj_pct is None:
         kar = Bilesen(anahtar="kar", ad=BILESEN_AD["kar"], puan=None, dayanak=["S"], veri_yok=True,
                       aciklama="Analizde bu bölge için marj yok.")
     else:
@@ -135,10 +163,15 @@ def bilesenler(u: Ulke, b: BolgeSonucu, nabiz: Optional[Nabiz]) -> List[Bilesen]
         kar = Bilesen(anahtar="kar", ad=BILESEN_AD["kar"], puan=round(p, 1), dayanak=["S", "K"],
                       aciklama=f"{fiyat}brüt marj %{b.marj_pct:.0f} (simülasyon, {b.bolge}). Kural: %{MARJ_ALT:.0f} "
                                f"marj 0 puan, %{MARJ_UST:.0f} ve üstü 100 puan. Navlun, gümrük ve pazaryeri "
-                               f"komisyonu henüz düşülmedi (sonraki aşama).")
+                               f"komisyonu düşülmedi: birim maliyet girilmedi.")
     giris = Bilesen(anahtar="giris", ad=BILESEN_AD["giris"], puan=u.giris_kolayligi, dayanak=["K"],
                     aciklama=u.giris_gerekce + ("" if u.giris_dogrulandi else " (kural varsayımı, doğrulanmadı)"))
-    return [talep, kar, ivme_bileseni(u.ulke, nabiz), giris]
+    zp, zc, dogrulanmamis = P.zamanlama(u.ulke, u.bolge, bas or date.today())
+    zaman = Bilesen(anahtar="zaman", ad=BILESEN_AD["zaman"], puan=round(max(0, min(100, zp)), 1), dayanak=["K"],
+                    aciklama="; ".join(zc) + ". Kural: 50 + sonraki hediye/bayram dönemleri (en çok +25) − giriş "
+                             "haftalarına denk gelen büyük indirim (en çok −30)."
+                             + (" Takvim tarihleri doğrulanmadı." if dogrulanmamis else ""))
+    return [talep, kar, ivme_bileseni(u.ulke, nabiz), giris, zaman], nk
 
 
 def _puan(bs: List[Bilesen], w: Dict[str, float], doldur: Optional[Dict[str, float]] = None) -> float:
@@ -156,8 +189,10 @@ def sirala(ist: SiralamaIstegi, ulke_listesi: List[Ulke], nabiz: Optional[Nabiz]
     w = {**VARSAYILAN_AGIRLIK, **{k: float(v) for k, v in (ist.agirliklar or {}).items() if k in VARSAYILAN_AGIRLIK}}
     bolge = {b.bolge: b for b in ist.bolgeler}
     secili = [u for u in ulke_listesi if u.bolge in bolge and (not ist.ulkeler or u.ulke in ist.ulkeler)]
-    rows = [(u, bilesenler(u, bolge[u.bolge], nabiz)) for u in secili]
-    nominal = [(u, bs, _puan(bs, w, {b.anahtar: VERI_YOK_NOTR for b in bs if b.puan is None})) for u, bs in rows]
+    bas = (ist.firma.baslangic if ist.firma and ist.firma.baslangic else None) or ist.bugun or date.today()
+    rows = [(u, *bilesenler(u, bolge[u.bolge], nabiz, ist.birim_maliyet_usd, ist.firma, bas)) for u in secili]
+    nks = {u.ulke: nk for u, _, nk in rows}
+    nominal = [(u, bs, _puan(bs, w, {b.anahtar: VERI_YOK_NOTR for b in bs if b.puan is None})) for u, bs, _ in rows]
     nominal.sort(key=lambda x: -x[2])
 
     rng = random.Random(ist.tohum)
@@ -186,20 +221,42 @@ def sirala(ist: SiralamaIstegi, ulke_listesi: List[Ulke], nabiz: Optional[Nabiz]
         uyar += [f"{b.ad}: veri yok" for b in bs if b.veri_yok]
         out.append(UlkePuani(ulke=u.ulke, ad=u.ad, bolge=u.bolge, puan=round(p, 1), sira=i + 1, bilesenler=bs,
                              ilk_sira_orani=round(ilk[u.ulke] / ist.deneme, 3), sira_araligi=aralik(siralar[u.ulke]),
-                             uyarilar=uyar))
+                             uyarilar=uyar, net_kar=nks.get(u.ulke)))
     saglamlik, durum = saglamlik_cumlesi(out, ist.deneme)
+    dalga_l, dalga_not, planlar = [], [], []
+    if ist.firma and out:
+        f = ist.firma
+        dalga_l, dalga_not = P.dalgalar([(x.ulke, x.ad, x.bolge, x.puan) for x in out], durum, f, bas)
+        ilk_dalga = dalga_l[0].ulkeler if dalga_l else []
+        if ilk_dalga:
+            butce = f.pazarlama_butcesi_usd * f.test_payi_pct / 100 / len(ilk_dalga)
+            ulke_bolge = {x.ulke: x.bolge for x in out}
+            for n_, du in enumerate(ilk_dalga):
+                fiyat = bolge[ulke_bolge[du.ulke]].fiyat_usd
+                if not fiyat:
+                    dalga_not.append(f"{du.ad}: analizde fiyat yok, kanal planı çıkarılamadı.")
+                    continue
+                planlar.append(P.kanal_plani(du.ulke, du.ad, butce, f.satis_modeli, fiyat, nks.get(du.ulke),
+                                             f.aylik_kapasite, tohum=ist.tohum + n_))
+    yontem = [
+        "Puan = bileşenlerin ağırlıklı ortalaması; verisi olmayan bileşen nötr 50 sayılır (eksik veri avantaj "
+        "ya da ceza olmasın) [K].",
+        f"Sağlamlık: ağırlıklar {ist.deneme} kez %50-%150 arası rastgele oynatıldı; verisi olmayan bileşen "
+        "35-65 arası rastgele alındı [K].",
+        "Talep bölge düzeyindeki simülasyondan gelir; aynı bölgedeki ülkeler arasındaki fark net kâr (KDV, "
+        "kargo, gümrük, komisyon), pazar ivmesi, giriş kolaylığı ve zamanlamadan doğar.",
+        ("Net kâr: birim maliyet girildiği için ülke bazında KDV, komisyon, kargo, gümrük ve iade düşülerek "
+         "hesaplandı; oranlar kural varsayımı [K], doğrulanmadı." if ist.birim_maliyet_usd else
+         "Birim maliyet girilmedi: kâr bileşeni simülasyonun brüt marjından geliyor, ülke giderleri düşülmedi."),
+        "Zamanlama: perakende takvimi kural varsayımı [K]; tarihler doğrulanmadı.",
+    ]
+    if ist.firma:
+        yontem.append("Giriş sırası ve kanal planı firma profilinden (satış modeli, bütçe, test payı, kapasite) "
+                      "hesaplandı; kanal sonuçları varsayım aralıklarıyla P10-P90 [K].")
     return SiralamaSonucu(
         urun_adi=ist.urun_adi, nabiz_id=nabiz.id if nabiz else None, nabiz_tarihi=nabiz.olusturma if nabiz else None,
         agirliklar=w, ulkeler=out, saglamlik=saglamlik, saglamlik_durumu=durum, deneme=ist.deneme,
-        yontem=[
-            "Puan = bileşenlerin ağırlıklı ortalaması; verisi olmayan bileşen nötr 50 sayılır (eksik veri avantaj "
-            "ya da ceza olmasın) [K].",
-            f"Sağlamlık: ağırlıklar {ist.deneme} kez %50-%150 arası rastgele oynatıldı; verisi olmayan bileşen "
-            "35-65 arası rastgele alındı [K].",
-            "Talep ve marj bölge düzeyindeki simülasyondan gelir; aynı bölgedeki ülkeler arasındaki fark yalnızca "
-            "pazar ivmesi ve giriş kolaylığından doğar.",
-            "Navlun, gümrük, pazaryeri komisyonu, rekabet ve zamanlama bileşenleri sonraki aşamada eklenecek.",
-        ])
+        yontem=yontem, firma=ist.firma, dalgalar=dalga_l, dalga_notlari=dalga_not, kanal_planlari=planlar)
 
 
 def saglamlik_cumlesi(out: List[UlkePuani], n: int) -> Tuple[str, str]:

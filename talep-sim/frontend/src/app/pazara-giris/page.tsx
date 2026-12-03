@@ -4,13 +4,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 
+import { Input } from "@/components/ui/input";
+
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import {
-  type Dayanak, type Gosterge, type KayitliStrateji, type Nabiz, type SiralamaSonucu, type SonAnaliz, type Ulke, type UlkePuani,
-  fetchNabiz, fetchUlkeler, kayitliStrateji, siralama, sonAnaliz, stratejiKaydet, tazeleNabiz,
+  type Dalga, type Dayanak, type FirmaProfili, type Gosterge, type KanalPlani, type KayitliStrateji, type Nabiz, type NetKar,
+  type SatisModeli, type SiralamaSonucu, type SonAnaliz, type Ulke, type UlkePuani,
+  VARSAYILAN_FIRMA, fetchNabiz, fetchUlkeler, firmaKaydet, firmaProfili, kayitliStrateji, siralama, sonAnaliz, stratejiKaydet, tazeleNabiz,
 } from "@/lib/strateji-api";
 
 const DAYANAK: Record<Dayanak, { ad: string; cls: string }> = {
@@ -29,7 +32,14 @@ const BAYRAK: Record<string, string> = {
   DE: "🇩🇪", NL: "🇳🇱", FR: "🇫🇷", IT: "🇮🇹", ES: "🇪🇸", PL: "🇵🇱", AT: "🇦🇹", BE: "🇧🇪", AE: "🇦🇪", SA: "🇸🇦", QA: "🇶🇦",
   KZ: "🇰🇿", AZ: "🇦🇿", UZ: "🇺🇿", US: "🇺🇸", TR: "🇹🇷",
 };
-const AGIRLIK_AD: Record<string, string> = { talep: "Talep uyumu", kar: "Birim kâr", ivme: "Pazar ivmesi", giris: "Giriş kolaylığı" };
+const AGIRLIK_AD: Record<string, string> = { talep: "Talep uyumu", kar: "Birim kâr", ivme: "Pazar ivmesi", giris: "Giriş kolaylığı", zaman: "Zamanlama" };
+const VARSAYILAN_AGIRLIK: Record<string, number> = { talep: 30, kar: 30, ivme: 15, giris: 15, zaman: 10 };
+const MODEL_AD: Record<SatisModeli, string> = { pazaryeri: "Pazaryerinde (Amazon, Trendyol vb.)", kendi_site: "Kendi sitemden", toptan: "Toptan (butik, distribütör)" };
+const usd = (v: number, b = 0) => `$${v.toLocaleString("tr-TR", { minimumFractionDigits: b, maximumFractionDigits: b })}`;
+const aralikUsd = (a: number, b: number, d = 1) => {
+  const [x, y] = a <= b ? [a, b] : [b, a];
+  return Math.abs(x - y) < 0.05 ? usd(x, d) : `${usd(x, d)}–${usd(y, d)}`;
+};
 const tarihTR = (s?: string | null) => {
   if (!s) return "—";
   const d = new Date(s.length === 7 ? `${s}-01` : s);
@@ -114,7 +124,7 @@ function SiraSatiri({ p, acik, onClick }: { p: UlkePuani; acik: boolean; onClick
       </button>
       {acik && (
         <div className="pb-4">
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
             {p.bilesenler.map((b) => (
               <div key={b.anahtar} className={cn("rounded-lg border p-3", b.bayat && "border-[#fcd34d] bg-[#fffbeb] dark:border-[#92400e] dark:bg-[#451a03]")}>
                 <div className="flex items-center gap-1 text-xs text-muted-foreground">{b.ad}{b.dayanak.map((d) => <Etiket key={d} d={d} />)}</div>
@@ -127,9 +137,123 @@ function SiraSatiri({ p, acik, onClick }: { p: UlkePuani; acik: boolean; onClick
             Ağırlıklar oynatıldığında ilk sırada kalma oranı %{sayi(p.ilk_sira_orani * 100, 0)} · sıra aralığı {p.sira_araligi[0] === p.sira_araligi[1] ? `${p.sira_araligi[0]}.` : `${p.sira_araligi[0]}.–${p.sira_araligi[1]}.`}
             {p.uyarilar.length > 0 && <span className="text-[#b45309] dark:text-[#fcd34d]"> · {p.uyarilar.join(" · ")}</span>}
           </p>
+          {p.net_kar && <NetKarKutusu nk={p.net_kar} ad={p.ad} />}
         </div>
       )}
     </div>
+  );
+}
+
+function NetKarKutusu({ nk, ad }: { nk: NetKar; ad: string }) {
+  const zarar = nk.kar_alt < 0;
+  return (
+    <div className="mt-3 rounded-lg border p-3">
+      <div className="text-sm font-semibold">{ad}&apos;da ürün başına ne kalıyor? <span className="font-normal text-muted-foreground">({nk.model}, satış fiyatı {usd(nk.fiyat_usd, 2)})</span></div>
+      <div className="mt-2 grid gap-1 text-xs">
+        {nk.kalemler.map((k) => (
+          <div key={k.ad} className="grid grid-cols-[1fr_auto] gap-3 border-b border-dashed pb-1 last:border-0">
+            <span className="flex flex-wrap items-center gap-1">{k.ad}{k.dayanak.map((d) => <Etiket key={d} d={d} />)}
+              {k.not_ && <span className="text-muted-foreground">· {k.not_}</span>}</span>
+            <span className="tabular-nums text-muted-foreground">−{aralikUsd(k.alt, k.ust)}</span>
+          </div>
+        ))}
+      </div>
+      <div className={cn("mt-2 rounded-md p-2 text-sm font-semibold", zarar ? "bg-[#fff1f2] text-[#9f1239] dark:bg-[#881337] dark:text-[#ffe4e6]" : "bg-[#ecfdf5] text-[#065f46] dark:bg-[#064e3b] dark:text-[#d1fae5]")}>
+        Kalan: {aralikUsd(nk.kar_alt, nk.kar_ust)} (net marj %{sayi(nk.marj_alt_pct, 0)} ile %{sayi(nk.marj_ust_pct, 0)} arası)
+        {nk.uyarilar.length > 0 && <div className="text-xs font-normal">{nk.uyarilar.join(" · ")}</div>}
+      </div>
+    </div>
+  );
+}
+
+function FirmaFormu({ f, set }: { f: FirmaProfili; set: (f: FirmaProfili) => void }) {
+  const sayiAl = (v: string) => (v === "" ? null : Math.max(0, Number(v)));
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <label className="grid gap-1 text-xs">Nasıl satacaksınız?
+        <select value={f.satis_modeli} onChange={(e) => set({ ...f, satis_modeli: e.target.value as SatisModeli })}
+          className="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm">
+          {(Object.keys(MODEL_AD) as SatisModeli[]).map((m) => <option key={m} value={m}>{MODEL_AD[m]}</option>)}
+        </select>
+      </label>
+      <label className="grid gap-1 text-xs">İlk 3 ay pazarlama bütçesi (USD)
+        <Input type="number" min={0} step={500} value={f.pazarlama_butcesi_usd} onChange={(e) => set({ ...f, pazarlama_butcesi_usd: sayiAl(e.target.value) ?? 0 })} />
+      </label>
+      <label className="grid gap-1 text-xs">İlk 4 hafta teste ayrılan pay (%)
+        <Input type="number" min={5} max={100} step={5} value={f.test_payi_pct} onChange={(e) => set({ ...f, test_payi_pct: Math.min(100, Math.max(5, Number(e.target.value) || 5)) })} />
+      </label>
+      <label className="grid gap-1 text-xs">Aylık üretim / sevk kapasitesi (adet, boş bırakılabilir)
+        <Input type="number" min={1} value={f.aylik_kapasite ?? ""} onChange={(e) => set({ ...f, aylik_kapasite: sayiAl(e.target.value) || null })} />
+      </label>
+      <label className="grid gap-1 text-xs">En erken başlangıç (boşsa bugün)
+        <Input type="date" value={f.baslangic ?? ""} onChange={(e) => set({ ...f, baslangic: e.target.value || null })} />
+      </label>
+    </div>
+  );
+}
+
+function DalgaGorunumu({ dalgalar, notlar }: { dalgalar: Dalga[]; notlar: string[] }) {
+  return (
+    <div className="grid gap-3">
+      <div className="grid gap-3 md:grid-cols-3">
+        {dalgalar.map((d) => (
+          <div key={d.no} className={cn("rounded-lg border p-3", d.no === 1 && "border-primary")}>
+            <div className="text-xs text-muted-foreground">{d.no}. dalga · {tarihTR(d.baslangic)}</div>
+            {d.ulkeler.map((u) => (
+              <div key={u.ulke} className="mt-2">
+                <div className="font-semibold">{BAYRAK[u.ulke]} {u.ad} <span className="text-xs font-normal text-muted-foreground">giriş {tarihTR(u.giris_tarihi)}</span></div>
+                <ul className="list-disc pl-4 text-xs text-muted-foreground">{u.neden.map((n) => <li key={n}>{n}</li>)}</ul>
+              </div>
+            ))}
+            <p className="mt-2 border-t pt-2 text-xs"><b>Karar kuralı:</b> {d.kosul}</p>
+          </div>
+        ))}
+      </div>
+      {notlar.length > 0 && <ul className="list-disc pl-5 text-xs text-muted-foreground">{notlar.map((n) => <li key={n}>{n}</li>)}</ul>}
+      <p className="flex items-center gap-1 text-[11px] text-muted-foreground"><Etiket d="K" />Tarihler perakende takviminden (kural varsayımı, tarihler doğrulanmadı); dalga aralığı 8 hafta.</p>
+    </div>
+  );
+}
+
+function KanalKarti({ k }: { k: KanalPlani }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">{BAYRAK[k.ulke]} {k.ad} · ilk 4 hafta test bütçesi {usd(k.test_butcesi_usd)}</CardTitle>
+        <CardDescription>
+          Bu bütçeyle beklenen sipariş: <b className="text-foreground">{sayi(k.toplam_siparis_p10, 0)}–{sayi(k.toplam_siparis_p90, 0)} adet</b> (10 denemeden 8&apos;inin düştüğü aralık).
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-xs">
+            <thead className="text-left text-muted-foreground">
+              <tr><th className="py-1.5 pr-2 font-medium">Kanal</th><th className="pr-2 font-medium">Bütçe</th><th className="pr-2 font-medium">Erişilebilir kitle</th>
+                <th className="pr-2 font-medium">Sipariş (kötümser–iyimser)</th><th className="font-medium">Sipariş başı reklam</th></tr>
+            </thead>
+            <tbody>
+              {k.satirlar.map((s) => (
+                <tr key={s.kanal} className="border-t align-top">
+                  <td className="py-2 pr-2"><div className="flex items-center gap-1 font-medium">{s.ad}{s.dayanak.map((d) => <Etiket key={d} d={d} />)}</div>
+                    {s.not_ && <div className="text-muted-foreground">{s.not_}</div>}
+                    {s.uyari && <div className="text-[#b45309] dark:text-[#fcd34d]">{s.uyari}</div>}</td>
+                  <td className="pr-2 tabular-nums">{usd(s.butce_usd)}</td>
+                  <td className="pr-2">{s.erisim_milyon != null && s.erisim_kaynak ? (
+                    <>{sayi(s.erisim_milyon, 1)} milyon<div className="text-[11px] text-muted-foreground">
+                      <a href={s.erisim_kaynak.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-primary hover:underline">{s.erisim_kaynak.ad}<ExternalLink className="size-3" /></a>
+                      {" "}· {s.erisim_kaynak.veri}</div></>
+                  ) : <span className="text-muted-foreground">kaynak yok</span>}</td>
+                  <td className="pr-2 tabular-nums">{s.siparis_p50 != null ? `${sayi(s.siparis_p10 ?? 0, 0)}–${sayi(s.siparis_p90 ?? 0, 0)} (orta ${sayi(s.siparis_p50, 0)})` : "ölçülerek öğrenilir"}</td>
+                  <td className="tabular-nums">{s.siparis_basi_maliyet_p50 != null ? `~${usd(s.siparis_basi_maliyet_p50)}` : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {k.uyarilar.length > 0 && <p className="rounded-md bg-[#fffbeb] p-2 text-xs text-[#92400e] dark:bg-[#451a03] dark:text-[#fef3c7]">{k.uyarilar.join(" · ")}</p>}
+        <ul className="list-disc pl-5 text-[11px] text-muted-foreground">{k.varsayimlar.map((v) => <li key={v}>{v}</li>)}</ul>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -147,7 +271,9 @@ export default function PazaraGirisPage() {
   const [analiz, setAnaliz] = useState<SonAnaliz | null>(null);
   const [kayit, setKayit] = useState<KayitliStrateji | null>(null);
   const [secili, setSecili] = useState<string[]>([]);
-  const [agirlik, setAgirlik] = useState<Record<string, number>>({ talep: 30, kar: 30, ivme: 20, giris: 20 });
+  const [agirlik, setAgirlik] = useState<Record<string, number>>(VARSAYILAN_AGIRLIK);
+  const [firma, setFirmaState] = useState<FirmaProfili>(VARSAYILAN_FIRMA);
+  const setFirma = (f: FirmaProfili) => { setFirmaState(f); firmaKaydet(f); };
   const [sonuc, setSonuc] = useState<SiralamaSonucu | null>(null);
   const [acik, setAcik] = useState<string | null>(null);
   const [busy, setBusy] = useState<"" | "nabiz" | "tazele" | "sira">("nabiz");
@@ -157,6 +283,8 @@ export default function PazaraGirisPage() {
   useEffect(() => {
     const a = sonAnaliz();
     setAnaliz(a);
+    const fp = firmaProfili();
+    if (fp) setFirmaState(fp);
     const k = kayitliStrateji();
     Promise.all([fetchUlkeler(), fetchNabiz()])
       .then(([us, n]) => {
@@ -166,7 +294,7 @@ export default function PazaraGirisPage() {
         if (k && a && k.urun_adi === a.urun_adi) {
           setKayit(k);
           setSecili(k.ulkeler);
-          setAgirlik(k.agirliklar);
+          setAgirlik({ ...VARSAYILAN_AGIRLIK, ...k.agirliklar });
         } else {
           setSecili(us.filter((u) => !bolgeler.size || bolgeler.has(u.bolge)).filter((u) => ["DE", "NL", "FR", "AE", "SA", "KZ", "AZ", "US", "TR"].includes(u.ulke)).map((u) => u.ulke));
         }
@@ -181,7 +309,10 @@ export default function PazaraGirisPage() {
     setBusy("sira");
     setError(null);
     try {
-      const s = await siralama({ bolgeler: analiz.bolgeler, ulkeler: secili, agirliklar: agirlik, urun_adi: analiz.urun_adi, nabiz_id: nabizId });
+      const s = await siralama({
+        bolgeler: analiz.bolgeler, ulkeler: secili, agirliklar: agirlik, urun_adi: analiz.urun_adi, nabiz_id: nabizId,
+        birim_maliyet_usd: analiz.birim_maliyet_usd ?? null, firma,
+      });
       setSonuc(s);
       setAcik((o) => o ?? s.ulkeler[0]?.ulke ?? null);
       if (kaydet && s.nabiz_id) {
@@ -194,7 +325,7 @@ export default function PazaraGirisPage() {
     } finally {
       setBusy("");
     }
-  }, [analiz, secili, agirlik]);
+  }, [analiz, secili, agirlik, firma]);
 
   // Kayıtlı strateji varsa kendi görüntüsüyle açılır (değişiklikler bant olarak gelir); yoksa güncel veriyle üretilir
   const kayitId = kayit?.nabiz_id ?? null;
@@ -202,7 +333,7 @@ export default function PazaraGirisPage() {
     if (busy === "nabiz" || !analiz || !nabiz) return;
     hesapla(kayitId, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nabiz?.id, analiz, secili.join(","), JSON.stringify(agirlik)]);
+  }, [nabiz?.id, analiz, secili.join(","), JSON.stringify(agirlik), JSON.stringify(firma)]);
 
   async function tazele() {
     setBusy("tazele");
@@ -275,7 +406,7 @@ export default function PazaraGirisPage() {
           <TabsTrigger value="nabiz">1 · Piyasa nabzı</TabsTrigger>
           <TabsTrigger value="sira">2 · Nereden başlamalı</TabsTrigger>
           <TabsTrigger value="reklam" disabled>3 · Mesaj ve reklam (yakında)</TabsTrigger>
-          <TabsTrigger value="kanal" disabled>4 · Kanallar (yakında)</TabsTrigger>
+          <TabsTrigger value="kanal" disabled={!analiz}>4 · Kanallar ve bütçe</TabsTrigger>
           <TabsTrigger value="ortak" disabled>5 · İş birlikleri (yakında)</TabsTrigger>
         </TabsList>
 
@@ -299,6 +430,15 @@ export default function PazaraGirisPage() {
             <>
               <Card>
                 <CardHeader>
+                  <CardTitle>Firma bilgisi</CardTitle>
+                  <CardDescription>Net kâr, giriş sırası ve kanal bütçesi bu bilgilere göre hesaplanır. Bir kez girilir, tarayıcıda saklanır.
+                    {!analiz.birim_maliyet_usd && " Birim maliyet bulunamadı: ülke bazında net kâr için tekli ürün analizini yeniden çalıştırın."}</CardDescription>
+                </CardHeader>
+                <CardContent><FirmaFormu f={firma} set={setFirma} /></CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
                   <CardTitle>Aday ülkeler ve ağırlıklar</CardTitle>
                   <CardDescription>Analizdeki bölgelerin ülkeleri listelenir. Ağırlığı değiştirince sıra yeniden hesaplanır.</CardDescription>
                 </CardHeader>
@@ -314,11 +454,11 @@ export default function PazaraGirisPage() {
                       );
                     })}
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                     {Object.keys(AGIRLIK_AD).map((k) => (
                       <label key={k} className="grid gap-1 text-xs">
                         <span className="flex justify-between"><span>{AGIRLIK_AD[k]}</span><b className="tabular-nums">{agirlik[k]}</b></span>
-                        <input type="range" min={0} max={60} step={5} value={agirlik[k]}
+                        <input type="range" min={0} max={60} step={5} value={agirlik[k] ?? 0}
                           onChange={(e) => setAgirlik({ ...agirlik, [k]: Number(e.target.value) })} className="accent-primary" />
                       </label>
                     ))}
@@ -337,12 +477,38 @@ export default function PazaraGirisPage() {
                 </CardContent>
               </Card>
 
+              {sonuc && sonuc.dalgalar.length > 0 && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Giriş sırası</CardTitle>
+                    <CardDescription>Önce 1-2 ülkede küçük bütçeyle test, sonuç iyiyse sonraki dalga. Tarihler büyük indirim haftalarından kaçınır.</CardDescription>
+                  </CardHeader>
+                  <CardContent><DalgaGorunumu dalgalar={sonuc.dalgalar} notlar={sonuc.dalga_notlari} /></CardContent>
+                </Card>
+              )}
+
               {sonuc && (
                 <Card>
                   <CardHeader><CardTitle className="text-base">Nasıl hesaplandı</CardTitle></CardHeader>
                   <CardContent><ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">{sonuc.yontem.map((y) => <li key={y}>{y}</li>)}</ul></CardContent>
                 </Card>
               )}
+            </>
+          )}
+        </TabsContent>
+
+        <TabsContent value="kanal" className="grid gap-4">
+          {!sonuc ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Hesaplanıyor…</p>
+          ) : sonuc.kanal_planlari.length === 0 ? (
+            <Card><CardContent className="p-6 text-sm">Kanal planı için &quot;2 · Nereden başlamalı&quot; sekmesindeki firma bilgisini doldurun.
+              {sonuc.dalga_notlari.map((n) => <div key={n} className="mt-1 text-muted-foreground">{n}</div>)}</CardContent></Card>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">
+                1. dalga ülkeleri için ilk 4 haftanın bütçesi. Satış modeli: {MODEL_AD[firma.satis_modeli]}. Kitle büyüklükleri kaynaklı ve tarihli; tıklama ve satın alma oranları kural varsayımı, sonuçlar aralık olarak verilir.
+              </p>
+              {sonuc.kanal_planlari.map((k) => <KanalKarti key={k.ulke} k={k} />)}
             </>
           )}
         </TabsContent>

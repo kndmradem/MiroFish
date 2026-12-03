@@ -1,0 +1,7 @@
+kanal,ad,modeller,platform,cpm_alt_usd,cpm_ust_usd,tiklama_alt_pct,tiklama_ust_pct,donusum_alt_pct,donusum_ust_pct,komisyon_alt_pct,komisyon_ust_pct,pay_pazaryeri,pay_kendi_site,pay_toptan,not
+pazaryeri_reklam,Pazaryeri içi reklam,pazaryeri,,6,14,0.8,2.0,1.5,4.0,15,25,40,0,0,"Satış komisyonu ayrıca düşülür; oranlar pazaryerine göre değişir (doğrulanacak)"
+meta,Instagram / Facebook,pazaryeri;kendi_site,instagram,5,12,0.7,1.5,0.8,2.0,0,0,35,45,20,"Görsel ürünlerde en yaygın kanal"
+tiktok,TikTok,kendi_site;pazaryeri,tiktok,4,10,0.5,1.2,0.5,1.5,0,0,0,20,0,"Genç kitle; kreatif üretim maliyeti ayrıca"
+google,Google arama / alışveriş,pazaryeri;kendi_site,,8,20,1.5,4.0,1.0,3.0,0,0,25,35,0,"Arama niyeti olan kullanıcı; marka tanınmıyorsa ürün araması gerekir"
+toptan_platform,Toptan platformu / showroom,toptan,,0,0,0,0,0,0,15,25,0,0,50,"Bağımsız butiklere ulaşır; reklam yerine komisyon"
+fuar,Moda fuarı,toptan,,0,0,0,0,0,0,0,0,0,0,30,"Stand ve seyahat maliyeti; alıcı görüşmesi"

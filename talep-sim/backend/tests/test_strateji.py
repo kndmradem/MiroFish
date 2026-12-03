@@ -200,3 +200,72 @@ def test_api_siralama_ve_degisiklik(veri_dir):
     assert c.get("/api/strateji/nabiz").json()["id"] == "20261203-000000"
     assert len(c.get("/api/strateji/ulkeler").json()) >= 10
     assert c.post("/api/strateji/siralama", json={"bolgeler": []}).status_code == 422
+
+
+# ---------------------------------------------------------------- S2: net kâr, zamanlama, dalgalar, kanallar
+from app.strateji import plan as P  # noqa: E402
+
+
+def test_net_kar_ulke_giderleri_ve_model_farki():
+    nk = P.net_kar("DE", 60, 15, "pazaryeri", None, None)
+    adlar = " ".join(k.ad for k in nk.kalemler).lower()
+    assert "kdv" in adlar and "komisyon" in adlar and "kargo" in adlar
+    assert nk.kar_alt < nk.kar_ust < 60 - 15                 # giderler düşülünce brüt kârdan az
+    assert nk.marj_alt_pct < nk.marj_ust_pct
+    kendi = P.net_kar("DE", 60, 15, "kendi_site", None, None)
+    assert kendi.kar_ust != nk.kar_ust                        # satış modeli sonucu değiştirir
+    zarar = P.net_kar("DE", 20, 15, "pazaryeri", None, None)
+    assert zarar.kar_alt < 0 and any("zarar" in u for u in zarar.uyarilar)
+    assert P.kar_puani(zarar) < P.kar_puani(nk)
+
+
+def test_zamanlama_indirim_haftasi_cezali():
+    # Kasım sonu (Black Friday) girişi, şubat girişinden kötü olmalı
+    bf, _, _ = P.zamanlama("DE", "EU", date(2026, 11, 16))
+    sakin, _, _ = P.zamanlama("DE", "EU", date(2027, 2, 15))
+    assert bf < sakin
+    gt, neden = P.giris_tarihi("DE", "EU", date(2026, 11, 16))
+    assert gt.weekday() == 0 and gt >= date(2026, 11, 16) and neden
+
+
+def test_dalgalar_butce_sinirlar():
+    sirali = [("DE", "Almanya", "EU", 70.0), ("NL", "Hollanda", "EU", 69.0), ("PL", "Polonya", "EU", 60.0),
+              ("FR", "Fransa", "EU", 55.0), ("IT", "İtalya", "EU", 50.0), ("ES", "İspanya", "EU", 45.0),
+              ("AT", "Avusturya", "EU", 40.0)]
+    bol = P.FirmaProfili(pazarlama_butcesi_usd=20000, test_payi_pct=30)
+    d, notlar = P.dalgalar(sirali, "kirilgan", bol, date(2027, 2, 1))
+    assert len(d[0].ulkeler) == 2 and len(d) == 3
+    assert d[1].baslangic > d[0].baslangic and "6. haftasında" in d[1].kosul
+    assert any("beklenen" in n for n in notlar)
+    dar = P.FirmaProfili(pazarlama_butcesi_usd=4000, test_payi_pct=30)   # 1.200 $ test bütçesi
+    d2, n2 = P.dalgalar(sirali, "kirilgan", dar, date(2027, 2, 1))
+    assert len(d2[0].ulkeler) == 1 and any("yetmiyor" in n for n in n2)
+
+
+def test_kanal_plani_aralik_kaynak_ve_uyari():
+    nk = P.net_kar("DE", 60, 15, "pazaryeri", None, None)
+    k = P.kanal_plani("DE", "Almanya", 3000, "pazaryeri", 60, nk, aylik_kapasite=5)
+    assert abs(sum(s.butce_usd for s in k.satirlar) - 3000) <= len(k.satirlar)
+    for s in k.satirlar:
+        if s.siparis_p50 is not None:
+            assert s.siparis_p10 <= s.siparis_p50 <= s.siparis_p90
+    assert any(s.erisim_kaynak and s.erisim_kaynak["url"].startswith("http") for s in k.satirlar)
+    assert k.toplam_siparis_p10 <= k.toplam_siparis_p90
+    assert any("kapasite" in u for u in k.uyarilar)
+    toptan = P.kanal_plani("DE", "Almanya", 3000, "toptan", 60, nk)
+    assert {s.kanal for s in toptan.satirlar} != {s.kanal for s in k.satirlar}
+
+
+def test_siralama_firma_profiliyle_dalga_ve_kanal():
+    ist = _ist(ulkeler=["DE", "NL", "TR", "US"], birim_maliyet_usd=15,
+               firma=P.FirmaProfili(satis_modeli="pazaryeri", pazarlama_butcesi_usd=15000, test_payi_pct=30),
+               bugun=date(2027, 2, 1))
+    s = sirala(ist, N.ulkeler(), _canli_nabiz())
+    assert all(u.net_kar for u in s.ulkeler)
+    assert {x.anahtar for x in s.ulkeler[0].bilesenler} >= {"talep", "kar", "ivme", "giris", "zaman"}
+    assert s.dalgalar and s.kanal_planlari
+    assert {k.ulke for k in s.kanal_planlari} == {x.ulke for x in s.dalgalar[0].ulkeler}
+    assert not any("sonraki aşamada" in y for y in s.yontem)
+    # firma profili yoksa plan da yok (S1 davranışı korunur)
+    s1 = sirala(_ist(ulkeler=["DE", "NL"]), N.ulkeler(), _canli_nabiz())
+    assert s1.dalgalar == [] and s1.kanal_planlari == [] and s1.ulkeler[0].net_kar is None

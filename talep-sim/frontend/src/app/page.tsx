@@ -110,7 +110,9 @@ export default function Dashboard() {
   }, []);
 
   // Pazara giriş ekranı son analizi kullanır
-  useEffect(() => { if (result) sonAnaliziKaydet(result, productName); }, [result, productName]);
+  // Yalnızca yeni sonuç gelince kaydet: sonradan değiştirilen maliyet eski sonuca karışmasın
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (result) sonAnaliziKaydet(result, productName, unitCost); }, [result]);
 
   // Asistan: ekrandaki sonucu okur; "ekrana git" isteğinde bölgeyi seçip ilgili sekmeyi açar ve bölüme kaydırır
   useAsistanBaglam({ tur: "tekli", sonuc: result ?? undefined });
