@@ -19,6 +19,7 @@ import { MesajReklam } from "./mesaj-reklam";
 import { BAYRAK, DAYANAK, Etiket, sayi, tarihTR } from "./ui";
 
 const AGIRLIK_AD: Record<string, string> = { talep: "Talep uyumu", kar: "Birim kâr", ivme: "Pazar ivmesi", giris: "Giriş kolaylığı", zaman: "Zamanlama" };
+const VARSAYILAN_ULKELER = ["DE", "NL", "FR", "AE", "SA", "KZ", "AZ", "US", "TR"];
 const VARSAYILAN_AGIRLIK: Record<string, number> = { talep: 30, kar: 30, ivme: 15, giris: 15, zaman: 10 };
 const MODEL_AD: Record<SatisModeli, string> = { pazaryeri: "Pazaryerinde (Amazon, Trendyol vb.)", kendi_site: "Kendi sitemden", toptan: "Toptan (butik, distribütör)" };
 const usd = (v: number, b = 0) => `$${v.toLocaleString("tr-TR", { minimumFractionDigits: b, maximumFractionDigits: b })}`;
@@ -275,11 +276,11 @@ export default function PazaraGirisPage() {
           setSecili(k.ulkeler);
           setAgirlik({ ...VARSAYILAN_AGIRLIK, ...k.agirliklar });
         } else {
-          setSecili(us.filter((u) => !bolgeler.size || bolgeler.has(u.bolge)).filter((u) => ["DE", "NL", "FR", "AE", "SA", "KZ", "AZ", "US", "TR"].includes(u.ulke)).map((u) => u.ulke));
+          setSecili(us.filter((u) => !bolgeler.size || bolgeler.has(u.bolge)).filter((u) => VARSAYILAN_ULKELER.includes(u.ulke)).map((u) => u.ulke));
         }
         if (a) setTab("sira");
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .catch((e) => setError(`API'ye ulaşılamadı (${e instanceof Error ? e.message : e}). API penceresi açık mı? Açıksa "Şimdi tazele"ye basın.`))
       .finally(() => setBusy(""));
   }, []);
 
@@ -317,7 +318,16 @@ export default function PazaraGirisPage() {
   async function tazele() {
     setBusy("tazele");
     setError(null);
-    try { setNabiz(await tazeleNabiz()); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(""); }
+    try {
+      // Sayfa açılırken API kapalıysa ülke listesi boş kalır: tazelerken onu da yeniden yükle
+      const [n, us] = await Promise.all([tazeleNabiz(), ulkeler.length ? Promise.resolve(ulkeler) : fetchUlkeler()]);
+      if (!ulkeler.length) {
+        setUlkeler(us);
+        const bs = new Set((analiz?.bolgeler ?? []).map((b) => b.bolge));
+        if (!secili.length) setSecili(us.filter((u) => !bs.size || bs.has(u.bolge)).filter((u) => VARSAYILAN_ULKELER.includes(u.ulke)).map((u) => u.ulke));
+      }
+      setNabiz(n);
+    } catch (e) { setError(`API'ye ulaşılamadı (${e instanceof Error ? e.message : e}). API penceresinin açık olduğunu kontrol edin.`); } finally { setBusy(""); }
   }
 
   function yenidenUret() {
