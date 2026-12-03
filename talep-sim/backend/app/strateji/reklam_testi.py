@@ -74,6 +74,7 @@ class KitleSatiri(BaseModel):
     n: int
     satin_alma: float
     tercih_ettigi: str            # bu grubun en yüksek puan verdiği varyant
+    tercih_puani: float = 0       # o varyanta verdiği satın alma puanı
 
 
 class ReklamTestiSonucu(BaseModel):
@@ -114,30 +115,93 @@ def varyant_istemi(urun_adi: str, urun_ozeti: str, fiyat_usd: Optional[float], u
             f"Mesaj açıları (bugünkü piyasa verisinden):\n{satir}\n\n"
             f"{n} reklam varyantı yaz. Her biri bir açıya dayansın (açılar bitince en güçlü açıyı farklı bir kitleye "
             "yönelt). Başlık en çok 40, metin en çok 125 karakter, ikisi de {dil}. Her varyant için kimi hedeflediğini "
-            "Türkçe tek cümleyle yaz (yaş, yaşam tarzı, alım nedeni). Şema: "
+            "Türkçe tek cümleyle yaz (yaş, yaşam tarzı, alım nedeni). KURALLAR: başlık ve metin tamamen {dil} olsun, "
+            "içine Türkçe ya da başka dilden kelime karıştırma; 'ceviri' alanı reklamın TÜRKÇE çevirisi olsun (İngilizce "
+            "değil); takvim tarihleri yaklaşık olduğu için reklama gün/ay tarihi yazma. Şema: "
             '{"varyantlar": [{"aci": str, "baslik": str, "metin": str, "ceviri": str, "onerilen_kitle": str}]}'
             ).replace("{dil}", dil)
 
 
+_YAZI = {"Arapça": "arap", "Rusça": "kiril", "Kazakça": "kiril", "Özbekçe": "latin"}
+_TR_HARF = set("çğıöşüÇĞİÖŞÜ")
+_TR_KELIME = {"ve", "bir", "için", "bu", "ile", "çok", "yeni", "sizin", "senin", "her", "olan", "daha", "gibi"}
+
+
+def _harf_yazisi(ch: str) -> Optional[str]:
+    o = ord(ch)
+    if 0x0600 <= o <= 0x06FF or 0x0750 <= o <= 0x077F or 0xFB50 <= o <= 0xFEFF:
+        return "arap"
+    if 0x0400 <= o <= 0x04FF:
+        return "kiril"
+    if ch.isalpha():
+        return "latin"
+    return None
+
+
+def dil_sorunu(metin: str, dil: str) -> str:
+    """Reklam metni beklenen dilde mi? Karışık dil (ör. Arapçanın içinde Türkçe) varsa açıklama döner."""
+    yazi = _YAZI.get(dil, "latin")
+    harfler = [y for y in (_harf_yazisi(c) for c in metin) if y]
+    if not harfler:
+        return "metin boş"
+    yabanci = sum(1 for y in harfler if y != yazi) / len(harfler)
+    if yabanci > 0.2:   # marka adı gibi kısa Latin parçalara izin; fazlası karışık dil
+        return f"{dil} metnin %{yabanci * 100:.0f}'i başka alfabe"
+    for w in metin.split():   # tek kelimenin içinde iki alfabe (ör. "زiyارتك") bozuk üretimdir
+        if len({y for y in (_harf_yazisi(c) for c in w) if y}) > 1:
+            return f"'{w}' kelimesinde iki alfabe karışmış"
+    kel = {w.strip(".,!?:;\"'").lower() for w in metin.split()}
+    if dil not in ("Türkçe", "Azerbaycan Türkçesi") and (kel & _TR_KELIME or (yazi != "latin" and set(metin) & _TR_HARF)):
+        return f"{dil} metinde Türkçe kelime var"
+    return ""
+
+
+def ceviri_sorunu(ceviri: str) -> str:
+    if not ceviri.strip():
+        return "Türkçe çeviri yok"
+    kel = {w.strip(".,!?:;\"'").lower() for w in ceviri.split()}
+    if not (set(ceviri) & _TR_HARF) and not (kel & _TR_KELIME):
+        return "çeviri Türkçe görünmüyor"
+    return ""
+
+
 async def varyant_uret(llm, urun_adi: str, urun_ozeti: str, fiyat_usd: Optional[float], u: Ulke,
-                       acilar: List[M.MesajAcisi], kitle: str, n: int = 4) -> List[Varyant]:
+                       acilar: List[M.MesajAcisi], kitle: str, n: int = 4, deneme: int = 3
+                       ) -> Tuple[List[Varyant], List[str]]:
+    """Varyantları yazdırır; dili karışık ya da çevirisi Türkçe olmayanı eler ve eksik kalanı yeniden ister."""
     dil = (u.dil.split(";")[0] or "İngilizce").strip()
-    j = await llm.chat_json(VARYANT_SISTEM, varyant_istemi(urun_adi, urun_ozeti, fiyat_usd, u, dil, acilar, kitle, n))
     baslik = {a.anahtar: a.baslik for a in acilar}
-    out = []
-    for t in (j.get("varyantlar") if isinstance(j, dict) else None) or []:
-        if not isinstance(t, dict) or not str(t.get("baslik", "")).strip() or not str(t.get("metin", "")).strip():
-            continue
-        aci = str(t.get("aci", "")).strip()
-        if aci not in baslik:   # model açı anahtarını uydurduysa eşleştirme yapma, boş bırak
-            aci = ""
-        out.append(Varyant(id=HARFLER[len(out)], aci=aci, aci_baslik=baslik.get(aci, "açı belirtilmedi"), dil=dil,
-                           baslik=str(t["baslik"]).strip()[:60], metin=str(t["metin"]).strip()[:200],
-                           ceviri=str(t.get("ceviri", "")).strip()[:240],
-                           onerilen_kitle=str(t.get("onerilen_kitle", "")).strip()[:200]))
-        if len(out) >= min(n, len(HARFLER)):
+    out: List[Varyant] = []
+    elenen: List[str] = []
+    for i in range(deneme):
+        eksik = n - len(out)
+        if eksik <= 0:
             break
-    return out
+        istem = varyant_istemi(urun_adi, urun_ozeti, fiyat_usd, u, dil, acilar, kitle, eksik)
+        if elenen:
+            istem += ("\n\nÖNCEKİ DENEMEDE ELENENLER (aynı hatayı yapma): " + " | ".join(elenen[-4:]))
+        try:
+            j = await llm.chat_json(VARYANT_SISTEM, istem)
+        except Exception as e:  # noqa: BLE001
+            elenen.append(f"model hatası: {str(e)[:80]}")
+            continue
+        for t in (j.get("varyantlar") if isinstance(j, dict) else None) or []:
+            if len(out) >= min(n, len(HARFLER)):
+                break
+            if not isinstance(t, dict) or not str(t.get("baslik", "")).strip() or not str(t.get("metin", "")).strip():
+                continue
+            sorun = dil_sorunu(f"{t['baslik']} {t['metin']}", dil) or ceviri_sorunu(str(t.get("ceviri", "")))
+            if sorun:
+                elenen.append(f'"{str(t["baslik"])[:30]}": {sorun}')
+                continue
+            aci = str(t.get("aci", "")).strip()
+            if aci not in baslik:   # model açı anahtarını uydurduysa eşleştirme yapma, boş bırak
+                aci = ""
+            out.append(Varyant(id=HARFLER[len(out)], aci=aci, aci_baslik=baslik.get(aci, "açı belirtilmedi"), dil=dil,
+                               baslik=str(t["baslik"]).strip()[:60], metin=str(t["metin"]).strip()[:200],
+                               ceviri=str(t.get("ceviri", "")).strip()[:240],
+                               onerilen_kitle=str(t.get("onerilen_kitle", "")).strip()[:200]))
+    return out, elenen
 
 
 # ---------------------------------------------------------------- panel
@@ -189,7 +253,9 @@ def test_istemi(u: Ulke, urun_adi: str, urun_ozeti: str, fiyat_usd: Optional[flo
                           for v in varyantlar)
     ids = ", ".join(v.id for v in varyantlar)
     return (f"GÜNCEL BAĞLAM ({bugun.isoformat()}, {u.ad}):\n{nabiz_ozeti(u, nabiz)}\n\n"
-            f"Sosyal medyada gezinirken tanımadığın bir markanın şu reklamlarını görüyorsun. Ürün: {urun_adi}"
+            f"Sosyal medyada gezinirken tanımadığın bir markanın şu reklamlarını görüyorsun. Reklamlar {u.ad}'deki "
+            f"yerel dilde ({varyantlar[0].dil if varyantlar else ''}); sen bu dili anlıyorsun, Türkçesi yalnızca senin "
+            f"cevabın için verildi. Dil yüzünden puan kırma. Ürün: {urun_adi}"
             + (f" ({urun_ozeti})" if urun_ozeti else "") + (f". Fiyatı yaklaşık ${fiyat_usd:,.0f}." if fiyat_usd else ".")
             + f"\n\n{reklamlar}\n\n"
             "Her reklam için kendi gözünle 0-10 arası puan ver: dikkat (durup bakar mısın), tiklama (tıklar mısın), "
@@ -310,7 +376,8 @@ def topla(varyantlar: Sequence[Varyant], cevaplar: Sequence[AjanCevabi], tohum: 
             tercih = max(ids, key=lambda k: mean(c.puanlar[k]["satin_alma"] for c in cs))
             kitle.append(KitleSatiri(grup=g, tur=tur, n=len(cs),
                                      satin_alma=round(mean(c.puanlar[kazanan]["satin_alma"] for c in cs), 1),
-                                     tercih_ettigi=tercih))
+                                     tercih_ettigi=tercih,
+                                     tercih_puani=round(mean(c.puanlar[tercih]["satin_alma"] for c in cs), 1)))
     kitle.sort(key=lambda r: (-r.satin_alma, -r.n))
     return out, kazanan, onde[kazanan] / YENIDEN_ORNEKLEME, kitle
 
@@ -328,15 +395,23 @@ def saglamlik_cumlesi(sonuclar: List[VaryantSonucu], kazanan: Optional[str], ora
 
 
 def en_dogru_kitle(kitle: List[KitleSatiri], kazanan: Optional[str], min_n: int = 2) -> str:
-    seg = [r for r in kitle if r.tur == "segment" and r.n >= min_n] or [r for r in kitle if r.tur == "segment"]
+    """Kazanan reklamı kendi birinci tercihi yapan en güçlü segment; yoksa bunu açıkça söyler. Ayrıca segment
+    başına hangi reklamın gösterilmesi gerektiği (hedefleme eşleşmesi)."""
+    seg = [r for r in kitle if r.tur == "segment"]
     if not seg or not kazanan:
         return ""
-    s = seg[0]
-    yas = next((r for r in kitle if r.tur == "yas" and r.n >= min_n), None)
-    cins = next((r for r in kitle if r.tur == "cinsiyet" and r.n >= min_n), None)
-    ek = ", ".join(x.grup.lower() if x.tur == "cinsiyet" else x.grup for x in (yas, cins) if x)
-    return (f"Reklam {kazanan} için en güçlü karşılık: {s.grup} (satın alma {s.satin_alma:.1f}/10, n={s.n})"
-            + (f"; ayrıca {ek}" if ek else "") + ". Reklam hedeflemesi bu kitleyle başlamalı.")
+    guclu = [r for r in seg if r.n >= min_n] or seg
+    kendi = sorted([r for r in guclu if r.tercih_ettigi == kazanan], key=lambda r: (-r.satin_alma, -r.n))
+    eslesme = "; ".join(f"{r.grup} → Reklam {r.tercih_ettigi} ({r.tercih_puani:.1f}/10, n={r.n})"
+                        for r in sorted(guclu, key=lambda r: (-r.tercih_puani, -r.n)))
+    if kendi:
+        r = kendi[0]
+        bas = (f"Reklam {kazanan} en çok {r.grup} kitlesinde işliyor (satın alma {r.satin_alma:.1f}/10, n={r.n}); "
+               "hedefleme bu kitleyle başlamalı.")
+    else:
+        bas = (f"Reklam {kazanan} ortalamada önde ama hiçbir segment onu birinci seçmedi: tek reklam yerine "
+               "segmente göre farklı reklam gösterilmeli.")
+    return bas + (f" Segmente göre en iyi reklam: {eslesme}." if eslesme else "")
 
 
 async def reklam_testi(llm, store: PanelStore, u: Ulke, nabiz: Optional[Nabiz], bugun: date, urun_adi: str,
@@ -346,7 +421,10 @@ async def reklam_testi(llm, store: PanelStore, u: Ulke, nabiz: Optional[Nabiz], 
     sonuc = ReklamTestiSonucu(ulke=u.ulke, ad=u.ad, tarih=bugun.isoformat(), nabiz_id=nabiz.id if nabiz else None,
                               acilar=acilar, varyantlar=[], sonuclar=[])
     kitle_txt = (hedef_kitle or {}).get("label") or (hedef_kitle or {}).get("value") or ""
-    varyantlar = await varyant_uret(llm, urun_adi, urun_ozeti, fiyat_usd, u, acilar, kitle_txt, varyant_sayisi)
+    varyantlar, elenen = await varyant_uret(llm, urun_adi, urun_ozeti, fiyat_usd, u, acilar, kitle_txt, varyant_sayisi)
+    if elenen:
+        sonuc.uyarilar.append(f"Dil/çeviri kontrolünden geçemeyip yeniden yazdırılan taslak: {len(elenen)} "
+                              f"({'; '.join(elenen[:3])})")
     if len(varyantlar) < 2:
         sonuc.uyarilar.append("Model en az iki geçerli reklam varyantı üretemedi; test yapılamadı.")
         sonuc.varyantlar = varyantlar

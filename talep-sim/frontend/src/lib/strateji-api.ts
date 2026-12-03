@@ -254,7 +254,7 @@ export interface VaryantSonucu {
   id: string; n: number; dikkat: number; tiklama: number; satin_alma: number;
   satin_alma_p10: number; satin_alma_p90: number; tercih_orani: number; one_cikan_nedenler: string[];
 }
-export interface KitleSatiri { grup: string; tur: "segment" | "yas" | "cinsiyet"; n: number; satin_alma: number; tercih_ettigi: string; }
+export interface KitleSatiri { grup: string; tur: "segment" | "yas" | "cinsiyet"; n: number; satin_alma: number; tercih_ettigi: string; tercih_puani: number; }
 export interface AjanCevabi {
   kisi: string; segment: string; yas: number; kadin: boolean;
   puanlar: Record<string, { dikkat: number; tiklama: number; satin_alma: number }>;

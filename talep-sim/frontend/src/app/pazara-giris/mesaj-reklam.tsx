@@ -96,7 +96,7 @@ function TestSonucu({ t }: { t: ReklamTestiSonucu }) {
             {t.hedef_kitle.slice(0, 9).map((k) => (
               <div key={k.tur + k.grup} className="rounded-md border px-2.5 py-1.5 text-xs">
                 <div className="font-medium">{k.grup}</div>
-                <div className="text-muted-foreground">satın alma {sayi(k.satin_alma)}/10 · n={k.n}{k.tercih_ettigi !== t.kazanan && <> · bu grup en çok {k.tercih_ettigi}&apos;yi beğendi</>}</div>
+                <div className="text-muted-foreground">satın alma {sayi(k.satin_alma)}/10 · n={k.n}{k.tercih_ettigi !== t.kazanan && <b className="text-foreground"> · bu grup en çok Reklam {k.tercih_ettigi}&apos;yi beğendi ({sayi(k.tercih_puani)})</b>}</div>
               </div>
             ))}
           </div>

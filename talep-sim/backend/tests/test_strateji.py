@@ -336,6 +336,9 @@ class _SahteLLM:
 
     async def chat_json(self, system, prompt, retries=1):
         self.n += 1
+        if "metin yazarısın" in system and "Reklam dili: Rusça" not in prompt:
+            return {"varyantlar": [{"aci": "sezon", "baslik": "Qış üçün", "metin": "Yeni qış parçası, hər gün rahat.",
+                                    "ceviri": "Kış için yeni parça"}] * 3}
         if "metin yazarısın" in system:
             return {"varyantlar": [
                 {"aci": "deger", "baslik": "Надолго", "metin": "Качество, которое служит годами.", "ceviri": "Uzun ömür",
@@ -347,10 +350,10 @@ class _SahteLLM:
         if self.bozuk_her and self.n % self.bozuk_her == 0:
             return {"reklamlar": [{"id": "A", "dikkat": 5}]}
         fiyat_duyarli = "yüksek (" in system
-        return {"reklamlar": [{"id": "A", "dikkat": 6, "tiklama": 5, "satin_alma": 7 if fiyat_duyarli else 4, "neden": "değer"},
-                              {"id": "B", "dikkat": 7, "tiklama": 6, "satin_alma": 5, "neden": "hediye"},
-                              {"id": "C", "dikkat": 4, "tiklama": 3, "satin_alma": 2, "neden": "sıradan"}],
-                "en_iyi": "A" if fiyat_duyarli else "B"}
+        puan = {"A": 7 if fiyat_duyarli else 4, "B": 5, "C": 2}
+        ids = sorted(set(__import__("re").findall(r"Reklam ([A-F]) \(", prompt)))
+        return {"reklamlar": [{"id": k, "dikkat": 5, "tiklama": 4, "satin_alma": puan.get(k, 1), "neden": f"{k} nedeni"}
+                              for k in ids], "en_iyi": "A" if fiyat_duyarli else "B"}
 
 
 def test_reklam_testi_varyant_panel_ve_kitle():
@@ -358,9 +361,9 @@ def test_reklam_testi_varyant_panel_ve_kitle():
     llm = _SahteLLM()
     s = asyncio.run(R.reklam_testi(llm, PanelStore(), ul["KZ"], _nabiz_4(), date(2026, 12, 3), "Örnek hırka",
                                    "yün karışımlı hırka", 55, None, varyant_sayisi=4, panel=10))
-    assert [v.id for v in s.varyantlar] == ["A", "B", "C"] and all(v.dayanak == ["L"] for v in s.varyantlar)
+    assert [v.id for v in s.varyantlar] == ["A", "B", "C", "D"] and all(v.dayanak == ["L"] for v in s.varyantlar)
     assert len(s.cevaplar) == 10 and s.gecersiz == 0
-    assert s.sonuclar[0].satin_alma >= s.sonuclar[-1].satin_alma and s.sonuclar[-1].id == "C"
+    assert s.sonuclar[0].satin_alma >= s.sonuclar[-1].satin_alma and s.sonuclar[-1].id == "D"
     r0 = s.sonuclar[0]
     assert r0.satin_alma_p10 <= r0.satin_alma <= r0.satin_alma_p90
     assert 0 < s.kazanan_saglamlik <= 1 and s.saglamlik_cumlesi
@@ -408,3 +411,35 @@ def test_api_mesaj_ve_ortaklar(veri_dir):
     assert [p["ulke"] for p in r.json()] == ["KZ", "US"] and r.json()[0]["acilar"][0]["anahtar"] == "deger"
     o = c.get("/api/strateji/ortaklar", params={"ulkeler": "SA,AZ", "model": "toptan"}).json()
     assert o["model"] == "toptan" and o["ortaklar"][0]["uygun"]
+
+
+def test_reklam_dil_kontrolu_karisik_metni_eler_ve_yeniden_ister():
+    from app.strateji.reklam_testi import ceviri_sorunu, dil_sorunu
+    assert dil_sorunu("رمضان 2027 için özel parça. 8 Şubat'ta hemen!", "Arapça")
+    assert dil_sorunu("رمضان زiyارتك للفتيات", "Arapça")
+    assert not dil_sorunu("إطلالة رمضان قطعة أنيقة لزيارات العيد", "Arapça")
+    assert ceviri_sorunu("Special piece for Ramadan") and not ceviri_sorunu("Ramazan için özel parça")
+
+    class Karisik(_SahteLLM):
+        async def chat_json(self, system, prompt, retries=1):
+            if "metin yazarısın" in system and "ELENENLER" not in prompt:
+                return {"varyantlar": [{"aci": "sezon", "baslik": "شتاء", "metin": "رمضان 2027 için yeni kış parçası",
+                                        "ceviri": "New winter piece"}]}
+            if "metin yazarısın" in system:
+                return {"varyantlar": [{"aci": "sezon", "baslik": "دفء الشتاء", "metin": "قطعة خفيفة لأمسيات الشتاء",
+                                        "ceviri": "Kış akşamları için hafif parça"},
+                                       {"aci": "sezon", "baslik": "أناقة يومية", "metin": "تفاصيل حياكة مميزة",
+                                        "ceviri": "Her gün şıklık, özel örgü detayı"}]}
+            return await super().chat_json(system, prompt, retries)
+    ul = {u.ulke: u for u in N.ulkeler()}
+    vs, elenen = asyncio.run(R.varyant_uret(Karisik(), "Hırka", "", 78, ul["AE"], M.acilar(ul["AE"], None, date(2026, 12, 3)),
+                                            "Kadın", n=2))
+    assert len(vs) == 2 and elenen and "başka alfabe" in elenen[0]
+
+
+def test_en_dogru_kitle_kazanani_secmeyen_segmenti_eslestirmez():
+    k = [R.KitleSatiri(grup="Lüks (Dubai)", tur="segment", n=4, satin_alma=4.8, tercih_ettigi="A", tercih_puani=5.2),
+         R.KitleSatiri(grup="Genç (Doha)", tur="segment", n=2, satin_alma=3.5, tercih_ettigi="B", tercih_puani=3.5)]
+    c = R.en_dogru_kitle(k, "B")
+    assert c.startswith("Reklam B en çok Genç (Doha)") and "Lüks (Dubai) → Reklam A" in c
+    assert "hiçbir segment" in R.en_dogru_kitle(k[:1], "B")
