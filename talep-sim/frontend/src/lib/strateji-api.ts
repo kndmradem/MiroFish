@@ -1,4 +1,4 @@
-import type { PredictionResponse } from "@/lib/api";
+import type { AudienceInfo, PredictionResponse } from "@/lib/api";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -13,6 +13,9 @@ export interface Ulke {
   giris_kolayligi: number;
   giris_gerekce: string;
   giris_dogrulandi: boolean;
+  veri_notu: string;
+  dil: string;
+  sehirler: string;
 }
 
 export interface Gosterge {
@@ -161,6 +164,8 @@ export interface SonAnaliz {
   zaman: string;
   bolgeler: BolgeSonucu[];
   birim_maliyet_usd?: number | null;
+  urun_ozeti?: string;
+  hedef_kitle?: AudienceInfo | null;
 }
 
 async function j<T>(res: Response): Promise<T> {
@@ -186,11 +191,21 @@ export const siralama = (body: {
 const SON_KEY = "mw-son-analiz";
 const STRATEJI_KEY = "mw-strateji";
 
+/** Ürün kartından reklam/ajan istemine girecek kısa özet (kategori, kumaş, görünüm). */
+function urunOzeti(card: Record<string, unknown> | undefined): string {
+  if (!card) return "";
+  const p = ["style_category", "composition", "fabric_texture", "visual_description"]
+    .map((k) => card[k]).filter((v) => typeof v === "string" && v.trim()) as string[];
+  return p.join(", ").slice(0, 300);
+}
+
 export function sonAnaliziKaydet(res: PredictionResponse, urunAdi: string, birimMaliyet?: string | number) {
   const a: SonAnaliz = {
     urun_adi: urunAdi || String(res.product_card?.product_name ?? "Ürün"),
     zaman: new Date().toISOString(),
     birim_maliyet_usd: Number(birimMaliyet) > 0 ? Number(birimMaliyet) : null,
+    urun_ozeti: urunOzeti(res.product_card),
+    hedef_kitle: res.target_audience ?? null,
     bolgeler: res.regional_breakdown.map((r) => ({
       bolge: r.region, talep_skoru: r.demand_score_100,
       fiyat_usd: Number(r.optimal_sale_price) || null, marj_pct: r.estimated_margin_percentage,
@@ -223,4 +238,66 @@ export function firmaProfili(): FirmaProfili | null {
 }
 export function firmaKaydet(f: FirmaProfili) {
   try { localStorage.setItem(FIRMA_KEY, JSON.stringify(f)); } catch { /* yok say */ }
+}
+
+// ---------------------------------------------------------------- S3 mesaj + reklam testi, S4 iş birlikleri
+
+export interface Gerekce { metin: string; dayanak: Dayanak[]; kaynak_adi: string; kaynak_url: string; tarih: string; }
+export interface MesajAcisi { anahtar: string; baslik: string; vaat: string; gorsel_yon: string; gerekce: Gerekce[]; oncelik: number; }
+export interface MesajPlani { ulke: string; ad: string; diller: string[]; acilar: MesajAcisi[]; uyarilar: string[]; }
+
+export interface Varyant {
+  id: string; aci: string; aci_baslik: string; dil: string; baslik: string; metin: string; ceviri: string;
+  onerilen_kitle: string; dayanak: Dayanak[];
+}
+export interface VaryantSonucu {
+  id: string; n: number; dikkat: number; tiklama: number; satin_alma: number;
+  satin_alma_p10: number; satin_alma_p90: number; tercih_orani: number; one_cikan_nedenler: string[];
+}
+export interface KitleSatiri { grup: string; tur: "segment" | "yas" | "cinsiyet"; n: number; satin_alma: number; tercih_ettigi: string; }
+export interface AjanCevabi {
+  kisi: string; segment: string; yas: number; kadin: boolean;
+  puanlar: Record<string, { dikkat: number; tiklama: number; satin_alma: number }>;
+  nedenler: Record<string, string>; en_iyi: string; sira: string[];
+}
+export interface ReklamTestiSonucu {
+  ulke: string; ad: string; tarih: string; nabiz_id: string | null; acilar: MesajAcisi[]; varyantlar: Varyant[];
+  sonuclar: VaryantSonucu[]; kazanan: string | null; kazanan_saglamlik: number; saglamlik_cumlesi: string;
+  hedef_kitle: KitleSatiri[]; en_dogru_kitle: string; panel_notu: string[]; cevaplar: AjanCevabi[]; gecersiz: number;
+  uyarilar: string[];
+}
+
+export interface Ortak {
+  ulkeler: string[]; tur: string; tur_ad: string; ad: string; aciklama: string; modeller: string[]; uygun: boolean;
+  nasil_baslanir: string; kaynak_adi: string; kaynak_url: string; kontrol_tarihi: string | null; not_: string;
+  durum: "kaynakli" | "oneri" | "link_bozuk"; uyari: string;
+}
+export interface OrtakSonucu { model: string; ulkeler: string[]; ortaklar: Ortak[]; eksik_ulkeler: string[]; link_kontrol: string | null; notlar: string[]; }
+
+const post = <T,>(path: string, body: unknown) => fetch(`${API_URL}${path}`, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+}).then((r) => j<T>(r));
+
+export const mesajAcilari = (body: { ulkeler: string[]; urun_ozeti?: string; nabiz_id?: string | null }) =>
+  post<MesajPlani[]>("/api/strateji/mesaj", body);
+export const reklamTesti = (body: {
+  ulke: string; urun_adi: string; urun_ozeti?: string; fiyat_usd?: number | null; hedef_kitle?: AudienceInfo | null;
+  nabiz_id?: string | null; varyant_sayisi?: number; panel?: number;
+}) => post<ReklamTestiSonucu>("/api/strateji/reklam-testi", body);
+export const fetchOrtaklar = (ulkeler: string[], model: string) =>
+  fetch(`${API_URL}/api/strateji/ortaklar?ulkeler=${ulkeler.join(",")}&model=${model}`).then((r) => j<OrtakSonucu>(r));
+export const ortakLinkKontrol = (ulkeler: string[], model: string) =>
+  fetch(`${API_URL}/api/strateji/ortaklar/link-kontrol?ulkeler=${ulkeler.join(",")}&model=${model}`, { method: "POST" }).then((r) => j<OrtakSonucu>(r));
+
+const TEST_KEY = "mw-reklam-testi";
+/** Reklam testi sonuçları (ürün + ülke başına) tarayıcıda saklanır: uzun süren testi sayfa yenilenince kaybetmeyelim. */
+export function kayitliTestler(urun: string): Record<string, ReklamTestiSonucu> {
+  try { const s = localStorage.getItem(TEST_KEY); const a = s ? JSON.parse(s) : {}; return a[urun] ?? {}; } catch { return {}; }
+}
+export function testKaydet(urun: string, t: ReklamTestiSonucu) {
+  try {
+    const s = localStorage.getItem(TEST_KEY); const a = s ? JSON.parse(s) : {};
+    a[urun] = { ...(a[urun] ?? {}), [t.ulke]: t };
+    localStorage.setItem(TEST_KEY, JSON.stringify(a));
+  } catch { /* yok say */ }
 }

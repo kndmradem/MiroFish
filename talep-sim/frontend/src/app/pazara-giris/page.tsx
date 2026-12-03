@@ -4,9 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 
-import { Input } from "@/components/ui/input";
-
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
@@ -15,23 +14,10 @@ import {
   type SatisModeli, type SiralamaSonucu, type SonAnaliz, type Ulke, type UlkePuani,
   VARSAYILAN_FIRMA, fetchNabiz, fetchUlkeler, firmaKaydet, firmaProfili, kayitliStrateji, siralama, sonAnaliz, stratejiKaydet, tazeleNabiz,
 } from "@/lib/strateji-api";
+import { IsBirlikleri } from "./is-birlikleri";
+import { MesajReklam } from "./mesaj-reklam";
+import { BAYRAK, DAYANAK, Etiket, sayi, tarihTR } from "./ui";
 
-const DAYANAK: Record<Dayanak, { ad: string; cls: string }> = {
-  A: { ad: "resmi veri API'si", cls: "bg-[#dbeafe] text-[#1e40af] dark:bg-[#1e3a8a] dark:text-[#dbeafe]" },
-  W: { ad: "web kaynağı", cls: "bg-[#e0e7ff] text-[#3730a3] dark:bg-[#3730a3] dark:text-[#e0e7ff]" },
-  S: { ad: "simülasyon", cls: "bg-[#dcfce7] text-[#166534] dark:bg-[#166534] dark:text-[#dcfce7]" },
-  K: { ad: "kural varsayımı", cls: "bg-[#f3f4f6] text-[#374151] dark:bg-[#4b5563] dark:text-[#f3f4f6]" },
-  L: { ad: "LLM tahmini", cls: "bg-[#fae8ff] text-[#86198f] dark:bg-[#86198f] dark:text-[#fae8ff]" },
-};
-
-function Etiket({ d }: { d: Dayanak }) {
-  return <span title={DAYANAK[d].ad} className={cn("rounded px-1.5 py-px text-[10px] font-bold", DAYANAK[d].cls)}>{d}</span>;
-}
-
-const BAYRAK: Record<string, string> = {
-  DE: "🇩🇪", NL: "🇳🇱", FR: "🇫🇷", IT: "🇮🇹", ES: "🇪🇸", PL: "🇵🇱", AT: "🇦🇹", BE: "🇧🇪", AE: "🇦🇪", SA: "🇸🇦", QA: "🇶🇦",
-  KZ: "🇰🇿", AZ: "🇦🇿", UZ: "🇺🇿", US: "🇺🇸", TR: "🇹🇷",
-};
 const AGIRLIK_AD: Record<string, string> = { talep: "Talep uyumu", kar: "Birim kâr", ivme: "Pazar ivmesi", giris: "Giriş kolaylığı", zaman: "Zamanlama" };
 const VARSAYILAN_AGIRLIK: Record<string, number> = { talep: 30, kar: 30, ivme: 15, giris: 15, zaman: 10 };
 const MODEL_AD: Record<SatisModeli, string> = { pazaryeri: "Pazaryerinde (Amazon, Trendyol vb.)", kendi_site: "Kendi sitemden", toptan: "Toptan (butik, distribütör)" };
@@ -40,15 +26,6 @@ const aralikUsd = (a: number, b: number, d = 1) => {
   const [x, y] = a <= b ? [a, b] : [b, a];
   return Math.abs(x - y) < 0.05 ? usd(x, d) : `${usd(x, d)}–${usd(y, d)}`;
 };
-const tarihTR = (s?: string | null) => {
-  if (!s) return "—";
-  const d = new Date(s.length === 7 ? `${s}-01` : s);
-  if (isNaN(d.getTime())) return s;
-  return s.length === 7
-    ? d.toLocaleDateString("tr-TR", { month: "long", year: "numeric" })
-    : d.toLocaleDateString("tr-TR", { day: "numeric", month: "short", year: "numeric" });
-};
-const sayi = (v: number, b = 1) => v.toLocaleString("tr-TR", { minimumFractionDigits: b, maximumFractionDigits: b });
 
 function degerMetni(g: Gosterge) {
   if (g.gosterge === "kur_try") return `1 ${g.alt} = ${sayi(g.deger, g.deger < 1 ? 4 : 2)} TL`;
@@ -98,7 +75,9 @@ function NabizKarti({ u, gs }: { u: Ulke; gs: Gosterge[] }) {
         <div className="mb-2 flex items-center gap-2 text-base font-semibold"><span className="text-xl">{BAYRAK[u.ulke]}</span>{u.ad}
           <span className="ml-auto text-xs font-normal text-muted-foreground">{u.bolge}</span></div>
         {sirali.map((g) => <GostergeSatiri key={g.gosterge + g.alt} g={g} />)}
-        {!sirali.some((g) => g.gosterge !== "kur_try") && (
+        {u.veri_notu ? (
+          <div className="border-t py-2.5 text-xs text-muted-foreground">{u.veri_notu}</div>
+        ) : !sirali.some((g) => g.gosterge !== "kur_try") && (
           <div className="border-t py-2.5 text-xs text-muted-foreground">
             Bu ülke için otomatik enflasyon/güven kaynağı henüz bağlı değil. Ülkenin puanında bu bileşen &quot;veri yok&quot; sayılır.
           </div>
@@ -354,6 +333,10 @@ export default function PazaraGirisPage() {
   const gosterilen = ulkeler.filter((u) => secili.includes(u.ulke));
   const bayatSayisi = (nabiz?.gostergeler ?? []).filter((g) => g.durum === "bayat" && secili.includes(g.ulke)).length;
   const bolgeler = new Set((analiz?.bolgeler ?? []).map((b) => b.bolge));
+  // Mesaj ve iş birlikleri: giriş dalgalarındaki ülkeler (sırasıyla); dalga yoksa ilk üç ülke
+  const hedefUlkeler = sonuc
+    ? (sonuc.dalgalar.length ? sonuc.dalgalar.flatMap((d) => d.ulkeler.map((x) => x.ulke)) : sonuc.ulkeler.slice(0, 3).map((x) => x.ulke))
+    : [];
 
   return (
     <main className="mx-auto grid max-w-7xl gap-5 p-4 md:p-8">
@@ -405,9 +388,9 @@ export default function PazaraGirisPage() {
         <TabsList>
           <TabsTrigger value="nabiz">1 · Piyasa nabzı</TabsTrigger>
           <TabsTrigger value="sira">2 · Nereden başlamalı</TabsTrigger>
-          <TabsTrigger value="reklam" disabled>3 · Mesaj ve reklam (yakında)</TabsTrigger>
+          <TabsTrigger value="reklam" disabled={!analiz}>3 · Mesaj ve reklam</TabsTrigger>
           <TabsTrigger value="kanal" disabled={!analiz}>4 · Kanallar ve bütçe</TabsTrigger>
-          <TabsTrigger value="ortak" disabled>5 · İş birlikleri (yakında)</TabsTrigger>
+          <TabsTrigger value="ortak" disabled={!analiz}>5 · İş birlikleri</TabsTrigger>
         </TabsList>
 
         <TabsContent value="nabiz" className="grid gap-4">
@@ -495,6 +478,16 @@ export default function PazaraGirisPage() {
               )}
             </>
           )}
+        </TabsContent>
+
+        <TabsContent value="reklam" className="grid gap-4">
+          {analiz && sonuc ? <MesajReklam analiz={analiz} ulkeKodlari={hedefUlkeler} ulkeler={ulkeler} nabizId={sonuc.nabiz_id} />
+            : <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Hesaplanıyor…</p>}
+        </TabsContent>
+
+        <TabsContent value="ortak" className="grid gap-4">
+          {sonuc ? <IsBirlikleri ulkeKodlari={hedefUlkeler} model={firma.satis_modeli} />
+            : <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Hesaplanıyor…</p>}
         </TabsContent>
 
         <TabsContent value="kanal" className="grid gap-4">

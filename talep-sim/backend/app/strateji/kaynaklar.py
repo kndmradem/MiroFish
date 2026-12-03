@@ -7,6 +7,9 @@ Kaynak biçimleri 3 Aralık 2026'da canlı yanıtla kontrol edildi:
 - TCMB günlük kur: https://www.tcmb.gov.tr/kurlar/today.xml
 - Eurostat HICP: ECOICOP ver.2 ile `prc_hicp_minr` (eski `prc_hicp_manr` 2025 sonunda dondu)
 - Eurostat tüketici güveni: `ei_bsco_m` (AB ülkeleri + Türkiye)
+- ABD TÜFE: BLS Public API v1 (anahtarsız), seriler CUUR0000SA0 (genel) ve CUUR0000SAA (giyim); Ekim 2025
+  bütçe kesintisi yüzünden yayımlanmadı, yıllık değişim bu yüzden iki yılı da olan en son aydan hesaplanır
+- ABD tüketici güveni: Michigan Üniversitesi Surveys of Consumers tbmics.csv (ay, yıl, endeks)
 """
 import csv
 import xml.etree.ElementTree as ET
@@ -21,6 +24,11 @@ TCMB_URL = "https://www.tcmb.gov.tr/kurlar/today.xml"
 EUROSTAT_BASE = "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/"
 EUROSTAT_HICP = "prc_hicp_minr"
 EUROSTAT_GUVEN = "ei_bsco_m"
+BLS_URL = "https://api.bls.gov/publicAPI/v1/timeseries/data/"
+BLS_SERILER = {"CUUR0000SA0": ("enflasyon", "BLS TÜFE (CPI-U, tüm kalemler)"),
+               "CUUR0000SAA": ("enflasyon_giyim", "BLS TÜFE giyim (CPI-U apparel)")}
+UMICH_URL = "https://www.sca.isr.umich.edu/files/tbmics.csv"
+UMICH_UZUN_ORTALAMA = 85.0   # 1978 sonrası ortalamaya yakın [K]
 
 
 @dataclass
@@ -147,6 +155,78 @@ def eurostat_olcumler(j: dict, url: str, gosterge: str, kod_ulke: Dict[str, str]
                          kaynak_adi=kaynak_adi, kaynak_url=url, yayin_tarihi=yayin, tahmini=durum == "e",
                          gecmis=[(p, v) for p, v, _ in rows[:-1]]))
     return out
+
+
+# ---------------------------------------------------------------- ABD (BLS, Michigan)
+
+def bls_ayristir(j: dict, url: str = BLS_URL) -> List[Olcum]:
+    """BLS yanıtından yıllık % değişim. Eksik ay ('-') atlanır; iki yılı da olan en son ay kullanılır."""
+    if j.get("status") != "REQUEST_SUCCEEDED":
+        raise ValueError(f"BLS: {j.get('status')} {j.get('message')}")
+    out = []
+    for seri in j.get("Results", {}).get("series", []):
+        sid = seri.get("seriesID")
+        if sid not in BLS_SERILER:
+            continue
+        deger = {}
+        for d in seri.get("data", []):
+            if not str(d.get("period", "")).startswith("M") or d.get("period") == "M13":
+                continue
+            try:
+                deger[(int(d["year"]), int(d["period"][1:]))] = float(d["value"])
+            except (KeyError, ValueError):
+                continue
+        yillik = sorted(((y, m), v / deger[(y - 1, m)] * 100 - 100) for (y, m), v in deger.items() if (y - 1, m) in deger)
+        if not yillik:
+            continue
+        son_ay = max(deger)
+        (y, m), v = yillik[-1]
+        gosterge, ad = BLS_SERILER[sid]
+        not_ = ""
+        if (y, m) != son_ay:
+            not_ = (f"{son_ay[0]}-{son_ay[1]:02d} yayımlandı ama bir yıl önceki ay yok (BLS o ayı yayımlamadı); "
+                    f"yıllık değişim {y}-{m:02d} için")
+        out.append(Olcum(ulke="US", gosterge=gosterge, deger=round(v, 1), donem=f"{y}-{m:02d}", dayanak="A",
+                         kaynak_adi=ad, kaynak_url=f"https://data.bls.gov/timeseries/{sid}",
+                         gecmis=[(f"{a}-{b:02d}", round(x, 1)) for (a, b), x in yillik[-4:-1]], not_=not_))
+    return out
+
+
+async def bls(client: httpx.AsyncClient, yil: int) -> List[Olcum]:
+    r = await client.post(BLS_URL, json={"seriesid": list(BLS_SERILER), "startyear": str(yil - 2), "endyear": str(yil)})
+    r.raise_for_status()
+    return bls_ayristir(r.json())
+
+
+_AYLAR = {a: i + 1 for i, a in enumerate(["january", "february", "march", "april", "may", "june", "july", "august",
+                                           "september", "october", "november", "december"])}
+
+
+def umich_ayristir(text: str) -> List[Olcum]:
+    """tbmics.csv: başlık satırlarından sonra 'Ay,Yıl,Endeks'. Endeks 1966=100; AB bakiyesiyle aynı ölçek değil."""
+    rows = []
+    for line in text.splitlines():
+        p = [x.strip().strip('"') for x in line.split(",")]
+        if len(p) < 3 or p[0].lower() not in _AYLAR:
+            continue
+        try:
+            rows.append((f"{int(p[1])}-{_AYLAR[p[0].lower()]:02d}", float(p[2])))
+        except ValueError:
+            continue
+    rows.sort()
+    if not rows:
+        return []
+    donem, deger = rows[-1]
+    return [Olcum(ulke="US", gosterge="tuketici_guveni", deger=deger, donem=donem, dayanak="A",
+                  kaynak_adi="Michigan Üniversitesi tüketici güveni endeksi", kaynak_url=UMICH_URL,
+                  gecmis=rows[-4:-1], alt="umich",
+                  not_=f"Endeks (1966=100), AB bakiyesiyle aynı ölçek değil; uzun dönem ortalaması ~{UMICH_UZUN_ORTALAMA:.0f}")]
+
+
+async def umich(client: httpx.AsyncClient) -> List[Olcum]:
+    r = await client.get(UMICH_URL)
+    r.raise_for_status()
+    return umich_ayristir(r.text)
 
 
 # ---------------------------------------------------------------- Elle girilen (web kaynaklı) veri

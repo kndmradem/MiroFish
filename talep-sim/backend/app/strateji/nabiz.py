@@ -43,6 +43,9 @@ class Ulke(BaseModel):
     giris_kolayligi: float
     giris_gerekce: str
     giris_dogrulandi: bool = False
+    veri_notu: str = ""
+    dil: str = "İngilizce"   # reklam dili; ";" ile birden fazla
+    sehirler: str = ""       # panelde bu ülkeye ait persona şehirleri (";" ile); ilki ana şehir
 
 
 class Gosterge(BaseModel):
@@ -137,6 +140,9 @@ async def topla(client: httpx.AsyncClient, ulke_listesi: List[Ulke], paket_dir: 
         "hicp_giyim": K.eurostat(client, K.EUROSTAT_HICP, K.hicp_params([g for g in geos if g != "TR"], "CP03")),
         "guven": K.eurostat(client, K.EUROSTAT_GUVEN, K.guven_params(geos)),
     }
+    if any(u.ulke == "US" for u in ulke_listesi):
+        gorevler["bls"] = K.bls(client, date.today().year)
+        gorevler["umich"] = K.umich(client)
     sonuc = await asyncio.gather(*gorevler.values(), return_exceptions=True)
     kur_tarihi, kurlar = None, {}
     for ad, r in zip(gorevler, sonuc):
@@ -147,6 +153,8 @@ async def topla(client: httpx.AsyncClient, ulke_listesi: List[Ulke], paket_dir: 
         if ad == "tcmb":
             kur_tarihi, kurlar = r
             olcumler += kur_olcumleri(kur_tarihi, kurlar, ulke_listesi)
+        elif ad in ("bls", "umich"):
+            olcumler += r
         else:
             j, url = r
             gosterge = {"hicp": "enflasyon", "hicp_giyim": "enflasyon_giyim", "guven": "tuketici_guveni"}[ad]
@@ -160,7 +168,8 @@ async def topla(client: httpx.AsyncClient, ulke_listesi: List[Ulke], paket_dir: 
 
 
 _KAYNAK_GOSTERGE = {"tcmb": {"kur_try"}, "hicp": {"enflasyon"}, "hicp_giyim": {"enflasyon_giyim"},
-                    "guven": {"tuketici_guveni"}}
+                    "guven": {"tuketici_guveni"}, "bls": {"enflasyon", "enflasyon_giyim"},
+                    "umich": {"tuketici_guveni"}}
 
 
 def goruntu_olustur(kur_tarihi, kurlar, olcumler: List[Olcum], hatalar, basarisiz, onceki: Optional[Nabiz],

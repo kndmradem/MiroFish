@@ -2,6 +2,7 @@
 
 Örnek yanıtlar 3 Aralık 2026'da canlı TCMB ve Eurostat yanıtlarından kısaltıldı (tests/fixtures/strateji).
 """
+import asyncio
 import json
 from datetime import date, datetime
 from pathlib import Path
@@ -13,7 +14,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.strateji import kaynaklar as K
 from app.strateji import nabiz as N
-from app.strateji.puan import BolgeSonucu, SiralamaIstegi, sirala
+from app.strateji.puan import BolgeSonucu, SiralamaIstegi, ivme_bileseni, sirala
 
 FX = Path(__file__).parent / "fixtures" / "strateji"
 
@@ -269,3 +270,141 @@ def test_siralama_firma_profiliyle_dalga_ve_kanal():
     # firma profili yoksa plan da yok (S1 davranışı korunur)
     s1 = sirala(_ist(ulkeler=["DE", "NL"]), N.ulkeler(), _canli_nabiz())
     assert s1.dalgalar == [] and s1.kanal_planlari == [] and s1.ulkeler[0].net_kar is None
+
+
+# ---------------------------------------------------------------- 4 ülke kaynakları, S3 mesaj + reklam testi, S4 ortaklar
+from app.panel.library import PanelStore  # noqa: E402
+from app.strateji import mesaj as M  # noqa: E402
+from app.strateji import ortak as O  # noqa: E402
+from app.strateji import reklam_testi as R  # noqa: E402
+
+
+def test_bls_eksik_ayi_atlar_ve_yillik_hesaplar():
+    # Ekim 2025 BLS'de yok ('-'): Ekim 2026 yıllığı hesaplanamaz, Eylül kullanılır (3 Ara 2026 canlı yanıt biçimi)
+    j = {"status": "REQUEST_SUCCEEDED", "Results": {"series": [{"seriesID": "CUUR0000SA0", "data": [
+        {"year": "2026", "period": "M10", "value": "337.511"}, {"year": "2026", "period": "M09", "value": "336.940"},
+        {"year": "2026", "period": "M08", "value": "334.980"}, {"year": "2025", "period": "M10", "value": "-"},
+        {"year": "2025", "period": "M09", "value": "324.800"}, {"year": "2025", "period": "M08", "value": "323.976"}]}]}}
+    o = K.bls_ayristir(j)[0]
+    assert o.ulke == "US" and o.gosterge == "enflasyon" and o.donem == "2026-09"
+    assert o.deger == pytest.approx(336.940 / 324.800 * 100 - 100, abs=0.05)
+    assert "yayımlamadı" in o.not_ and o.gecmis[-1][0] == "2026-08"
+    with pytest.raises(ValueError):
+        K.bls_ayristir({"status": "REQUEST_NOT_PROCESSED"})
+
+
+def test_umich_ayristir_ve_ivme_olcegi():
+    csv_txt = "Table 1,,\nMonth,Year,Index\nSeptember,2026,48.1\nOctober,2026,48\nNovember,2026,51.5\n"
+    o = K.umich_ayristir(csv_txt)[0]
+    assert (o.ulke, o.gosterge, o.deger, o.donem, o.alt) == ("US", "tuketici_guveni", 51.5, "2026-11", "umich")
+    n = N.goruntu_olustur("2026-12-03", {}, [o], [], set(), None)
+    b = ivme_bileseni("US", n)
+    assert b.puan is not None and b.puan < 50 and "endeks" in b.aciklama
+
+
+def test_dort_ulke_elle_veri_linkli():
+    olc = {(o.ulke, o.gosterge): o for o in K.elle_veri_oku(N.PAKET_DIR / "elle_veri.csv")}
+    for k in [("SA", "enflasyon"), ("SA", "enflasyon_giyim"), ("KZ", "enflasyon"), ("AZ", "enflasyon")]:
+        assert k in olc and olc[k].kaynak_url.startswith("https://") and olc[k].yayin_tarihi
+    ul = {u.ulke: u for u in N.ulkeler()}
+    assert "tüketici güveni" in ul["SA"].veri_notu and ul["AZ"].sehirler == "Bakü" and ul["KZ"].dil.startswith("Rusça")
+
+
+def _nabiz_4():
+    olc = K.elle_veri_oku(N.PAKET_DIR / "elle_veri.csv") + K.umich_ayristir("August,2026,51.7\nSeptember,2026,48.1\n"
+                                                                             "October,2026,48\nNovember,2026,51.5\n")
+    return N.goruntu_olustur("2026-12-03", {}, olc, [], set(), None, datetime(2026, 12, 3))
+
+
+def test_mesaj_acilari_canli_veriden():
+    n, ul = _nabiz_4(), {u.ulke: u for u in N.ulkeler()}
+    kz = M.acilar(ul["KZ"], n, date(2026, 12, 3))
+    assert kz[0].anahtar == "deger" and "9.2" in kz[0].gerekce[0].metin and kz[0].gerekce[0].kaynak_url
+    sa = {a.anahtar for a in M.acilar(ul["SA"], n, date(2026, 12, 3))}
+    assert "fark" in sa                                            # giyim fiyatı yıllık -0.2
+    us = M.acilar(ul["US"], n, date(2026, 12, 3))
+    assert us[0].anahtar == "guven"
+    # Aynı ülke, farklı ay: sezon ve takvim açısı değişir (şablon değil)
+    assert {a.baslik for a in M.acilar(ul["KZ"], n, date(2027, 6, 1))} != {a.baslik for a in kz}
+
+
+class _SahteLLM:
+    """Varyant yazar; ajan olarak segmente göre farklı puan verir (B reklamı fiyat duyarlı segmentlere iyi gelir)."""
+
+    def __init__(self, bozuk_her=0):
+        self.n, self.bozuk_her = 0, bozuk_her
+
+    async def chat_json(self, system, prompt, retries=1):
+        self.n += 1
+        if "metin yazarısın" in system:
+            return {"varyantlar": [
+                {"aci": "deger", "baslik": "Надолго", "metin": "Качество, которое служит годами.", "ceviri": "Uzun ömür",
+                 "onerilen_kitle": "30-45 yaş, fiyat bilinçli"},
+                {"aci": "etkinlik_new_year", "baslik": "К Новому году", "metin": "Подарок к празднику.",
+                 "ceviri": "Yılbaşı hediyesi", "onerilen_kitle": "hediye alanlar"},
+                {"aci": "sezon", "baslik": "Зима", "metin": "Новая зимняя вещь.", "ceviri": "Kış", "onerilen_kitle": "genç"},
+                {"aci": "x", "baslik": "", "metin": "eksik başlık atlanır"}]}
+        if self.bozuk_her and self.n % self.bozuk_her == 0:
+            return {"reklamlar": [{"id": "A", "dikkat": 5}]}
+        fiyat_duyarli = "yüksek (" in system
+        return {"reklamlar": [{"id": "A", "dikkat": 6, "tiklama": 5, "satin_alma": 7 if fiyat_duyarli else 4, "neden": "değer"},
+                              {"id": "B", "dikkat": 7, "tiklama": 6, "satin_alma": 5, "neden": "hediye"},
+                              {"id": "C", "dikkat": 4, "tiklama": 3, "satin_alma": 2, "neden": "sıradan"}],
+                "en_iyi": "A" if fiyat_duyarli else "B"}
+
+
+def test_reklam_testi_varyant_panel_ve_kitle():
+    ul = {u.ulke: u for u in N.ulkeler()}
+    llm = _SahteLLM()
+    s = asyncio.run(R.reklam_testi(llm, PanelStore(), ul["KZ"], _nabiz_4(), date(2026, 12, 3), "Örnek hırka",
+                                   "yün karışımlı hırka", 55, None, varyant_sayisi=4, panel=10))
+    assert [v.id for v in s.varyantlar] == ["A", "B", "C"] and all(v.dayanak == ["L"] for v in s.varyantlar)
+    assert len(s.cevaplar) == 10 and s.gecersiz == 0
+    assert s.sonuclar[0].satin_alma >= s.sonuclar[-1].satin_alma and s.sonuclar[-1].id == "C"
+    r0 = s.sonuclar[0]
+    assert r0.satin_alma_p10 <= r0.satin_alma <= r0.satin_alma_p90
+    assert 0 < s.kazanan_saglamlik <= 1 and s.saglamlik_cumlesi
+    assert s.hedef_kitle and {k.tur for k in s.hedef_kitle} == {"segment", "yas", "cinsiyet"}
+    assert "Almatı" in " ".join(s.panel_notu) and s.en_dogru_kitle.startswith(f"Reklam {s.kazanan}")
+    assert len({tuple(c.sira) for c in s.cevaplar}) > 1                     # sıra her ajana farklı
+    assert any("[L]" in u for u in s.uyarilar)
+
+
+def test_reklam_testi_az_gecerli_cevapta_sonuc_vermez():
+    ul = {u.ulke: u for u in N.ulkeler()}
+    s = asyncio.run(R.reklam_testi(_SahteLLM(bozuk_her=1), PanelStore(), ul["AZ"], None, date(2026, 12, 3), "Ürün",
+                                   panel=6))
+    assert s.sonuclar == [] and s.kazanan is None and any("geçerli cevap" in u for u in s.uyarilar)
+    assert "Bakü için uyarlandı" in " ".join(s.panel_notu)
+
+
+def test_ortaklar_kaynakli_oneri_ve_model():
+    s = O.ortaklar(["SA", "KZ", "AZ", "US"], "pazaryeri", bugun=date(2026, 12, 3))
+    adlar = {o.ad: o for o in s.ortaklar}
+    assert adlar["noon"].durum == "kaynakli" and adlar["noon"].kaynak_url.startswith("https://")
+    assert adlar["Ticaret müşavirlikleri ve iş konseyleri"].durum == "oneri"
+    assert not adlar["Faire"].uygun and adlar["Kaspi.kz"].uygun
+    assert s.ortaklar[0].uygun and s.eksik_ulkeler == []
+    assert "Zalando Partner Program" not in adlar                           # seçili olmayan ülke gelmez
+    eski = O.ortaklar(["SA"], "pazaryeri", bugun=date(2027, 6, 1))
+    assert any("yeniden kontrol" in o.uyari for o in eski.ortaklar)
+
+
+def test_ortak_link_kontrol():
+    def h(req):
+        return httpx.Response(404 if "noon" in str(req.url) else 403 if "arabnews" in str(req.url) else 200)
+    s = O.ortaklar(["SA"], "pazaryeri", bugun=date(2026, 12, 3))
+    s = asyncio.run(O.link_kontrol(s, httpx.AsyncClient(transport=httpx.MockTransport(h))))
+    d = {o.ad: o for o in s.ortaklar}
+    assert d["noon"].durum == "link_bozuk" and d["Trendyol (Körfez)"].durum == "kaynakli"
+    assert "engelledi" in d["Trendyol (Körfez)"].uyari and s.link_kontrol
+
+
+def test_api_mesaj_ve_ortaklar(veri_dir):
+    N.kaydet(_nabiz_4(), veri_dir)
+    c = TestClient(app)
+    r = c.post("/api/strateji/mesaj", json={"ulkeler": ["KZ", "US"], "bugun": "2026-12-03"})
+    assert r.status_code == 200, r.text
+    assert [p["ulke"] for p in r.json()] == ["KZ", "US"] and r.json()[0]["acilar"][0]["anahtar"] == "deger"
+    o = c.get("/api/strateji/ortaklar", params={"ulkeler": "SA,AZ", "model": "toptan"}).json()
+    assert o["model"] == "toptan" and o["ortaklar"][0]["uygun"]

@@ -20,6 +20,7 @@ from typing import Dict, List, Optional, Tuple
 from pydantic import BaseModel, Field
 
 from . import plan as P
+from .kaynaklar import UMICH_UZUN_ORTALAMA
 from .nabiz import Gosterge, Nabiz, Ulke
 
 VARSAYILAN_AGIRLIK = {"talep": 30.0, "kar": 30.0, "ivme": 15.0, "giris": 15.0, "zaman": 10.0}
@@ -115,16 +116,19 @@ def ivme_bileseni(ulke: str, nabiz: Optional[Nabiz]) -> Bilesen:
                                 "denemelerinde 35-65 arası rastgele alındı.")
     puan, parcalar, dayanak = 50.0, [], []
     if guven:
-        duzey = _clip((guven.deger + 15) * 0.8, -15, 15)
+        endeks = guven.alt == "umich"   # Michigan endeksi (1966=100): AB bakiyesinden farklı ölçek
+        duzey = (_clip((guven.deger - UMICH_UZUN_ORTALAMA) * 0.4, -15, 15) if endeks
+                 else _clip((guven.deger + 15) * 0.8, -15, 15))
         yon_txt = ""
         if guven.gecmis:
             eski_donem, eski = guven.gecmis[0]
             fark = guven.deger - float(eski)
-            puan += _clip(fark * 3, -15, 15)
+            puan += _clip(fark * (1.5 if endeks else 3), -15, 15)
             yon = "yükseliyor" if fark > 0.5 else "düşüyor" if fark < -0.5 else "yatay"
             yon_txt = f", {eski_donem}'den beri {yon} ({fark:+.1f})"
         puan += duzey
-        parcalar.append(f"tüketici güveni {guven.deger:.1f} ({guven.donem}{yon_txt})")
+        parcalar.append(f"tüketici güveni {guven.deger:.1f}" + (f" (endeks, uzun dönem ortalaması ~{UMICH_UZUN_ORTALAMA:.0f})"
+                                                                 if endeks else "") + f" ({guven.donem}{yon_txt})")
         dayanak.append(guven.dayanak)
     if enf:
         ceza = _clip((enf.deger - 2.5) * 3, 0, 25)
