@@ -512,3 +512,36 @@ def test_anthropic_yazar_istemcisi():
         return httpx.Response(200, json={"content": [{"type": "text", "text": '{"varyantlar": []}'}]})
     c = AnthropicClient("k", "claude-sonnet-5-5", client=httpx.AsyncClient(transport=httpx.MockTransport(h)))
     assert asyncio.run(c.chat_json("s", "p")) == {"varyantlar": []}
+
+
+def test_gemini_yazar_istemcisi_yeniden_dener_ve_yedege_gecer():
+    from app.services.llm import GeminiClient
+    cagri = []
+
+    def h(req):
+        cagri.append(req.url.path)
+        assert req.headers["x-goog-api-key"] == "g"
+        assert "temperature" not in req.content.decode()
+        if "gemini-4-argon" in req.url.path:
+            return httpx.Response(404, json={"error": {"message": "not found"}})
+        if len(cagri) == 2:
+            return httpx.Response(503, json={"error": {"message": "busy"}})
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [
+            {"text": "düşünce", "thought": True}, {"text": '{"varyantlar": []}'}]}}]})
+    c = GeminiClient("g", "gemini-4-argon", ["gemini-3.1-pro-preview"], bekleme=0,
+                     client=httpx.AsyncClient(transport=httpx.MockTransport(h)))
+    assert asyncio.run(c.chat_json("s", "p")) == {"varyantlar": []}
+    assert c.model == "gemini-3.1-pro-preview" and len(cagri) == 3
+
+
+def test_yazar_saglayici_secimi(monkeypatch):
+    from app.services.llm import AnthropicClient, GeminiClient
+    from app.strateji import routes as RT
+    monkeypatch.setenv("STRATEJI_YAZAR_LLM_SAGLAYICI", "gemini")
+    monkeypatch.delenv("STRATEJI_YAZAR_LLM_MODEL", raising=False)
+    monkeypatch.setenv("STRATEJI_YAZAR_LLM_API_KEY", "g")
+    y = RT._yazar_llm(None)
+    assert isinstance(y, GeminiClient) and y.model == "gemini-4-argon" and y.yedekler
+    monkeypatch.delenv("STRATEJI_YAZAR_LLM_SAGLAYICI")
+    monkeypatch.setenv("STRATEJI_YAZAR_LLM_MODEL", "claude-sonnet-5-5")
+    assert isinstance(RT._yazar_llm(None), AnthropicClient)

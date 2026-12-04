@@ -90,3 +90,65 @@ class AnthropicClient:
                 if isinstance(e, LLMError) and str(e).startswith("HTTP 4"):
                     break
         raise LLMError(f"LLM çağrısı başarısız: {last}") from last
+
+
+class GeminiClient:
+    """Google Gemini API (ücretli plan) ile `chat_json`. generateContent uç noktası kullanılır.
+
+    Ücretli planda istek limiti yüksek olduğu için bilerek yavaşlatma yok; yalnızca geçici hatalarda (429, 500,
+    503, zaman aşımı) üstel bekleme ile yeniden denenir. Model hesapta yoksa (404) `yedekler` sırayla denenir.
+    Gemini 3/4 modellerinde sıcaklık varsayılanda bırakılır (Google'ın önerisi)."""
+
+    URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    GECICI = {429, 500, 502, 503, 504}
+
+    def __init__(self, api_key: str, model: str, yedekler: Optional[list] = None,
+                 client: Optional[httpx.AsyncClient] = None, timeout: float = 600, deneme: int = 4,
+                 bekleme: float = 2.0, max_token: int = 16384):
+        self.api_key, self.model = api_key, model
+        self.yedekler = [m for m in (yedekler or []) if m and m != model]
+        self.client = client or httpx.AsyncClient(timeout=timeout)
+        self.deneme, self.bekleme, self.max_token = deneme, bekleme, max_token
+
+    def _govde(self, system: str, prompt: str) -> dict:
+        return {"systemInstruction": {"parts": [{"text": system + "\nYalnızca geçerli JSON döndür."}]},
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {"responseMimeType": "application/json", "maxOutputTokens": self.max_token}}
+
+    @staticmethod
+    def _metin(j: dict) -> str:
+        aday = (j.get("candidates") or [{}])[0]
+        parcalar = (aday.get("content") or {}).get("parts") or []
+        metin = "".join(p.get("text", "") for p in parcalar if not p.get("thought"))
+        if not metin.strip():
+            raise LLMError(f"Gemini boş cevap döndü (finishReason={aday.get('finishReason', '?')})")
+        return metin
+
+    async def chat_json(self, system: str, prompt: str, retries: int = 1):
+        import asyncio
+        last: Optional[Exception] = None
+        for model in [self.model, *self.yedekler]:
+            for i in range(self.deneme):
+                try:
+                    resp = await self.client.post(self.URL.format(model=model),
+                                                  headers={"x-goog-api-key": self.api_key,
+                                                           "content-type": "application/json"},
+                                                  json=self._govde(system, prompt))
+                    if resp.status_code == 404:
+                        last = LLMError(f"Gemini modeli bulunamadı: {model}")
+                        break                          # sıradaki yedek modele geç
+                    if resp.status_code in self.GECICI:
+                        raise httpx.HTTPStatusError(http_error_text(resp), request=resp.request, response=resp)
+                    if resp.status_code >= 400:     # 400/401/403: anahtar ya da istek hatası, tekrarla düzelmez
+                        raise LLMError(f"Gemini: {http_error_text(resp)}")
+                    self.model = model
+                    return extract_json(self._metin(resp.json()))
+                except LLMError as e:
+                    if str(e).startswith("Gemini: "):
+                        raise
+                    last = e                           # bozuk/boş JSON: bir kez daha sor
+                except (httpx.HTTPError, ValueError, KeyError, IndexError) as e:
+                    last = e if str(e) else LLMError(type(e).__name__)
+                if i < self.deneme - 1:
+                    await asyncio.sleep(self.bekleme * (2 ** i))
+        raise LLMError(f"Gemini çağrısı başarısız: {last}") from last

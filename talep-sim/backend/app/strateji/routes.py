@@ -102,20 +102,36 @@ def _test_llm():
 
 
 def _yazar_llm(cfg):
-    """Reklam metni için ayrı (daha güçlü) model, isteğe bağlı. Model adı claude- ile başlıyorsa Anthropic API'si
-    kullanılır (anahtar: STRATEJI_YAZAR_LLM_API_KEY ya da ANTHROPIC_API_KEY); ajanlar yerel modelde kalır."""
+    """Reklam metni için ayrı (daha güçlü) model, isteğe bağlı; ajanlar yerel modelde kalır.
+    STRATEJI_YAZAR_LLM_SAGLAYICI: gemini | claude | openai (boşsa model adından: gemini-*, claude-*, diğerleri openai).
+    Anahtar: STRATEJI_YAZAR_LLM_API_KEY (ya da GEMINI_API_KEY / ANTHROPIC_API_KEY)."""
     model = os.environ.get("STRATEJI_YAZAR_LLM_MODEL", "").strip()
+    saglayici = os.environ.get("STRATEJI_YAZAR_LLM_SAGLAYICI", "").strip().lower()
+    if not model and saglayici == "gemini":
+        model = VARSAYILAN_GEMINI
     if not model:
         return None
-    from ..services.llm import AnthropicClient, LLMClient
-    anahtar = os.environ.get("STRATEJI_YAZAR_LLM_API_KEY") or ""
-    if model.startswith("claude") and not os.environ.get("STRATEJI_YAZAR_LLM_BASE_URL"):
-        anahtar = anahtar or os.environ.get("ANTHROPIC_API_KEY", "")
+    if not saglayici:
+        saglayici = "gemini" if model.startswith("gemini") else "claude" if model.startswith("claude") else "openai"
+    from ..services.llm import AnthropicClient, GeminiClient, LLMClient
+    anahtar = os.environ.get("STRATEJI_YAZAR_LLM_API_KEY", "").strip()
+    if saglayici in ("gemini", "claude"):
+        anahtar = anahtar or os.environ.get("GEMINI_API_KEY" if saglayici == "gemini" else "ANTHROPIC_API_KEY", "")
         if not anahtar:
-            raise HTTPException(status_code=503, detail="Claude yazar modeli için API anahtarı yok (STRATEJI_YAZAR_LLM_API_KEY)")
-        return AnthropicClient(anahtar, model)
+            raise HTTPException(status_code=503, detail=f"{saglayici} yazar modeli için API anahtarı yok "
+                                                        "(STRATEJI_YAZAR_LLM_API_KEY)")
+        if saglayici == "claude":
+            return AnthropicClient(anahtar, model)
+        yedek = [m.strip() for m in os.environ.get("STRATEJI_YAZAR_LLM_YEDEK", GEMINI_YEDEK).split(",")]
+        return GeminiClient(anahtar, model, yedek)
     return LLMClient(anahtar or cfg.llm_api_key or "local",
                      os.environ.get("STRATEJI_YAZAR_LLM_BASE_URL") or cfg.llm_base_url, model)
+
+
+# Google'ın model sayfası (ai.google.dev/gemini-api/docs/models, Ekim 2026): gemini-4-argon en güçlü model, yalnızca
+# ücretli planda. Hesapta yoksa sırayla yedeklere geçilir.
+VARSAYILAN_GEMINI = "gemini-4-argon"
+GEMINI_YEDEK = "gemini-3.1-pro-preview,gemini-3.8-flash"
 
 
 @router.post("/reklam-testi", response_model=R.ReklamTestiSonucu)
