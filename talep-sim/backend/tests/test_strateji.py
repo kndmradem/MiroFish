@@ -612,3 +612,20 @@ def test_son_analiz_sunucuda_saklanir(veri_dir):
     assert c.get("/api/runs/son").status_code == 404
     p.write_text('{"run_id": "x", "bitis": "2026-12-04T07:00:00+00:00", "urun_adi": "Kaban", "birim_maliyet": 40, "sonuc": {}}')
     assert c.get("/api/runs/son").json()["urun_adi"] == "Kaban"
+
+
+def test_hedef_kitle_kategoriden_ve_ingilizce_addan():
+    from app import audience as A
+    assert A.resolve(None, "Clara Wire Bra", category="underwear").value == "kadin"
+    assert A.resolve(None, "Model 12", category="lingerie").value == "kadin"
+    assert A.resolve(None, "Basic Tee", category="top").value == "unisex"
+
+
+def test_marka_profilinde_yabanci_yazi_sizintisi_atilir():
+    from app.services.brand_profiler import parse_brand_profile
+    raw = {"price_tier": "budget", "price_multiple": 1.8, "positioning": "Uygun fiyatlı iç giyim markası.",
+           "typical_customer": "Gençler ve öğrenci群体对于Suwen这个品牌通常持何种看法？请用中文回答。"}
+    p = parse_brand_profile(raw, "X", False)
+    assert p.typical_customer == "" and "Çince" in p.warning and p.positioning.startswith("Uygun")
+    raw["typical_customer"] = "25-40 yaş kadınlar, fiyat bilinçli. 他们喜欢便宜的。"
+    assert parse_brand_profile(raw, "X", False).typical_customer == "25-40 yaş kadınlar, fiyat bilinçli."

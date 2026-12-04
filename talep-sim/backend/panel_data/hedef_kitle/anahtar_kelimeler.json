@@ -41,7 +41,21 @@
     "gecelik",
     "sabahlık",
     "korse",
-    "hamile"
+    "hamile",
+    "bra",
+    "brassiere",
+    "lingerie",
+    "iç giyim kadın",
+    "dress",
+    "skirt",
+    "blouse",
+    "leggings",
+    "nightgown",
+    "bodysuit",
+    "babydoll",
+    "jartiyer",
+    "külot",
+    "dantel sütyen"
   ],
   "erkek": [
     "erkek",
@@ -51,7 +65,11 @@
     "boxer",
     "kravat",
     "papyon",
-    "smokin"
+    "smokin",
+    "briefs erkek",
+    "necktie",
+    "tuxedo",
+    "boxer brief"
   ],
   "unisex": [
     "unisex",

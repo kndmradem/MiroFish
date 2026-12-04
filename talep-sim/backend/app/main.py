@@ -231,7 +231,10 @@ async def run_prediction(req: PredictionRequest, engine: SimulationEngine, profi
         raise HTTPException(status_code=502, detail=f"Simülasyon servisi hatası: {type(e).__name__}: {e}") from e
 
     # Hedef kitle: kullanıcı girdisi ya da ad/kategoriden tahmin. Motorlar paneli buna göre seçer/ağırlıklandırır.
-    aud = req.target_audience_info or audience.resolve(req.target_audience, req.product_name, specs=req.technical_specs)
+    # Kategori ve görsel açıklama da kullanılır: ad İngilizce ("Wire Bra") ya da ipuçsuz olsa da ürün kartı tipi söyler.
+    aud = req.target_audience_info or audience.resolve(
+        req.target_audience, req.product_name, category=str(card.get("style_category") or ""),
+        subcategory=str(card.get("visual_description") or "")[:300], specs=req.technical_specs)
     card["target_audience"] = aud.model_dump(mode="json")
     await emit({"stage": "card", "detail": f"Hedef kitle: {aud.label} ({aud.source}{': ' + aud.reason if aud.source == 'tahmin' else ''})"})
 
