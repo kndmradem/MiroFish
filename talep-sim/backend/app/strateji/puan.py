@@ -75,6 +75,7 @@ class UlkePuani(BaseModel):
     sira_araligi: Tuple[int, int]
     uyarilar: List[str] = []
     net_kar: Optional[P.NetKar] = None
+    fiyat_onerileri: List[P.FiyatOnerisi] = []   # kanal başına maliyet × çarpan fiyatı ve giriş kararı
 
 
 class SiralamaSonucu(BaseModel):
@@ -219,13 +220,23 @@ def sirala(ist: SiralamaIstegi, ulke_listesi: List[Ulke], nabiz: Optional[Nabiz]
         s = sorted(xs)
         return (s[int(0.1 * (len(s) - 1))], s[int(0.9 * (len(s) - 1))])
 
+    def oneriler(u) -> List[P.FiyatOnerisi]:
+        m = ist.birim_maliyet_usd
+        if not m:
+            return []
+        b = bolge[u.bolge]
+        iade = (b.iade_alt_pct, b.iade_ust_pct) if b.iade_alt_pct is not None and b.iade_ust_pct is not None else None
+        carpan = (ist.firma or P.FirmaProfili()).fiyat_carpani
+        kanallar = ["pazaryeri", "kendi_site"] + (["toptan"] if ist.firma and ist.firma.satis_modeli == "toptan" else [])
+        return [o for k in kanallar if (o := P.fiyat_onerisi(u.ulke, m, k, carpan, nabiz, iade, b.fiyat_usd))]
+
     out = []
     for i, (u, bs, p) in enumerate(nominal):
         uyar = [f"{b.ad}: bayat veri kullanıldı" for b in bs if b.bayat]
         uyar += [f"{b.ad}: veri yok" for b in bs if b.veri_yok]
         out.append(UlkePuani(ulke=u.ulke, ad=u.ad, bolge=u.bolge, puan=round(p, 1), sira=i + 1, bilesenler=bs,
                              ilk_sira_orani=round(ilk[u.ulke] / ist.deneme, 3), sira_araligi=aralik(siralar[u.ulke]),
-                             uyarilar=uyar, net_kar=nks.get(u.ulke)))
+                             uyarilar=uyar, net_kar=nks.get(u.ulke), fiyat_onerileri=oneriler(u)))
     saglamlik, durum = saglamlik_cumlesi(out, ist.deneme)
     dalga_l, dalga_not, planlar = [], [], []
     if ist.firma and out:

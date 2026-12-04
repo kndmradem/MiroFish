@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import {
-  type Dalga, type Dayanak, type FirmaProfili, type Gosterge, type KanalPlani, type KayitliStrateji, type Nabiz, type NetKar,
+  type Dalga, type Dayanak, type FiyatOnerisi, type FirmaProfili, type Gosterge, type KanalPlani, type KayitliStrateji, type Nabiz, type NetKar,
   type SatisModeli, type SiralamaSonucu, type SonAnaliz, type Ulke, type UlkePuani,
   VARSAYILAN_FIRMA, fetchNabiz, fetchUlkeler, firmaKaydet, firmaProfili, kayitliStrateji, siralama, sonAnaliz, sonAnalizSunucudan, stratejiKaydet, tazeleNabiz,
 } from "@/lib/strateji-api";
@@ -96,9 +96,10 @@ function NabizKarti({ u, gs }: { u: Ulke; gs: Gosterge[] }) {
 function SiraSatiri({ p, acik, onClick }: { p: UlkePuani; acik: boolean; onClick: () => void }) {
   return (
     <div className="border-t first:border-t-0">
-      <button type="button" onClick={onClick} className="grid w-full grid-cols-[24px_170px_1fr_52px] items-center gap-3 py-3 text-left">
+      <button type="button" onClick={onClick} className="grid w-full grid-cols-[24px_minmax(170px,auto)_1fr_52px] items-center gap-3 py-3 text-left">
         <span className="font-semibold text-muted-foreground">{p.sira}</span>
-        <span className="font-semibold">{BAYRAK[p.ulke]} {p.ad}</span>
+        <span className="font-semibold">{BAYRAK[p.ulke]} {p.ad}
+          {(() => { const k = enIyiKarar(p.fiyat_onerileri); return k && k !== "mantikli" ? <span className={cn("ml-1.5 rounded px-1 py-px text-[10px] font-semibold", KARAR[k].cls)}>{KARAR[k].ad}</span> : null; })()}</span>
         <span className="h-3 overflow-hidden rounded-full bg-secondary"><span className="block h-full rounded-full bg-primary" style={{ width: `${p.puan}%` }} /></span>
         <span className="text-right font-semibold tabular-nums">{sayi(p.puan, 0)}</span>
       </button>
@@ -117,9 +118,46 @@ function SiraSatiri({ p, acik, onClick }: { p: UlkePuani; acik: boolean; onClick
             Ağırlıklar oynatıldığında ilk sırada kalma oranı %{sayi(p.ilk_sira_orani * 100, 0)} · sıra aralığı {p.sira_araligi[0] === p.sira_araligi[1] ? `${p.sira_araligi[0]}.` : `${p.sira_araligi[0]}.–${p.sira_araligi[1]}.`}
             {p.uyarilar.length > 0 && <span className="text-[#b45309] dark:text-[#fcd34d]"> · {p.uyarilar.join(" · ")}</span>}
           </p>
+          {p.fiyat_onerileri && p.fiyat_onerileri.length > 0 && <FiyatOnerileri o={p.fiyat_onerileri} ad={p.ad} />}
           {p.net_kar && <NetKarKutusu nk={p.net_kar} ad={p.ad} />}
         </div>
       )}
+    </div>
+  );
+}
+
+const KARAR: Record<FiyatOnerisi["karar"], { ad: string; cls: string }> = {
+  mantikli: { ad: "Girmek mantıklı", cls: "bg-[#ecfdf5] text-[#065f46] dark:bg-[#064e3b] dark:text-[#d1fae5]" },
+  riskli: { ad: "Riskli", cls: "bg-[#fffbeb] text-[#92400e] dark:bg-[#451a03] dark:text-[#fef3c7]" },
+  mantikli_degil: { ad: "Girmek mantıklı değil", cls: "bg-[#fff1f2] text-[#9f1239] dark:bg-[#881337] dark:text-[#ffe4e6]" },
+};
+
+/** Ülkenin en iyi kanalındaki karar (sıra satırında rozet olarak). */
+function enIyiKarar(o?: FiyatOnerisi[]) {
+  if (!o?.length) return null;
+  const sira = ["mantikli", "riskli", "mantikli_degil"] as const;
+  return sira.find((k) => o.some((x) => x.karar === k)) ?? null;
+}
+
+function FiyatOnerileri({ o, ad }: { o: FiyatOnerisi[]; ad: string }) {
+  return (
+    <div className="mt-3 rounded-lg border p-3">
+      <div className="flex flex-wrap items-center gap-1 text-sm font-semibold">{ad}&apos;da hangi fiyattan satmalı?
+        <span className="font-normal text-muted-foreground">Fiyat = birim maliyet × {o[0].carpan} (KDV dahil)</span><Etiket d="K" /></div>
+      <div className="mt-2 grid gap-2">
+        {o.map((x) => (
+          <div key={x.kanal} className="grid gap-1 border-b border-dashed pb-2 text-xs last:border-0 last:pb-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <b className="text-sm">{x.kanal_ad}</b>
+              <span>Fiyat <b className="tabular-nums">{usd(x.fiyat_usd, 2)}</b></span>
+              <span>Ürün başına kalan <b className="tabular-nums">{aralikUsd(x.net_kar.kar_alt, x.net_kar.kar_ust)}</b></span>
+              {x.basabas_alt != null && x.basabas_ust != null && <span>Başabaş <b className="tabular-nums">{aralikUsd(x.basabas_alt, x.basabas_ust, 0)}</b></span>}
+              <span className={cn("ml-auto rounded px-1.5 py-px text-[11px] font-semibold", KARAR[x.karar].cls)}>{KARAR[x.karar].ad}</span>
+            </div>
+            <p className="leading-relaxed text-muted-foreground">{x.gerekce}</p>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -149,7 +187,7 @@ function NetKarKutusu({ nk, ad }: { nk: NetKar; ad: string }) {
 function FirmaFormu({ f, set }: { f: FirmaProfili; set: (f: FirmaProfili) => void }) {
   const sayiAl = (v: string) => (v === "" ? null : Math.max(0, Number(v)));
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
       <label className="grid gap-1 text-xs">Nasıl satacaksınız?
         <select value={f.satis_modeli} onChange={(e) => set({ ...f, satis_modeli: e.target.value as SatisModeli })}
           className="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm">
@@ -164,6 +202,9 @@ function FirmaFormu({ f, set }: { f: FirmaProfili; set: (f: FirmaProfili) => voi
       </label>
       <label className="grid gap-1 text-xs">Aylık üretim / sevk kapasitesi (adet, boş bırakılabilir)
         <Input type="number" min={1} value={f.aylik_kapasite ?? ""} onChange={(e) => set({ ...f, aylik_kapasite: sayiAl(e.target.value) || null })} />
+      </label>
+      <label className="grid gap-1 text-xs">Fiyat çarpanı (satış fiyatı = maliyet × çarpan)
+        <Input type="number" min={1} max={10} step={0.1} value={f.fiyat_carpani ?? 3} onChange={(e) => set({ ...f, fiyat_carpani: Math.min(10, Math.max(1, Number(e.target.value) || 3)) })} />
       </label>
       <label className="grid gap-1 text-xs">En erken başlangıç (boşsa bugün)
         <Input type="date" value={f.baslangic ?? ""} onChange={(e) => set({ ...f, baslangic: e.target.value || null })} />

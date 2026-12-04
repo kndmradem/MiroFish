@@ -640,3 +640,26 @@ def test_net_kar_dusuk_fiyatta_basabas_fiyati_soyler():
     bb = P.basabas_fiyat("NL", 9.0, "pazaryeri", None, (20, 30))
     assert abs(P.net_kar("NL", bb, 9.0, "pazaryeri", None, (20, 30)).kar_ust) < 0.05
     assert not any("en az $" in u for u in P.net_kar("NL", 60, 9.0, "pazaryeri", None).uyarilar)
+    assert "İyimser senaryoda bile" in nk.uyarilar[0]
+
+
+def test_carpanli_fiyat_ve_giris_karari():
+    nl = P.fiyat_onerisi("NL", 9.0, "pazaryeri", 3, None, (20, 30), 16.45)
+    assert nl.fiyat_usd == 27.0 and nl.karar == "mantikli_degil" and "mantıklı değil" in nl.gerekce
+    assert nl.basabas_alt <= nl.basabas_ust and nl.basabas_alt > 27
+    tr = P.fiyat_onerisi("TR", 9.0, "kendi_site", 3, None, (20, 30), 16.45)
+    assert tr.karar == "mantikli" and tr.net_kar.kar_alt > 0 and "talep düşebilir" in tr.gerekce
+    ae = P.fiyat_onerisi("AE", 9.0, "kendi_site", 3, None, (20, 30))
+    assert ae.karar == "riskli" and ae.net_kar.kar_alt < 0 < ae.net_kar.kar_ust
+    assert P.fiyat_onerisi("NL", 9.0, "pazaryeri", 6, None, (20, 30)).karar == "mantikli"   # çarpan büyüyünce kârlı
+
+
+def test_siralama_ulke_basina_fiyat_onerisi_verir():
+    from app.strateji.puan import SiralamaIstegi, sirala
+    ist = SiralamaIstegi(bolgeler=[{"bolge": "EU", "talep_skoru": 55, "fiyat_usd": 16.45, "marj_pct": 45},
+                                   {"bolge": "TR", "talep_skoru": 52, "fiyat_usd": 14.22, "marj_pct": 37}],
+                         ulkeler=["NL", "TR"], birim_maliyet_usd=9, firma={"satis_modeli": "pazaryeri", "fiyat_carpani": 3})
+    s = sirala(ist, N.ulkeler(), None)
+    d = {u.ulke: u for u in s.ulkeler}
+    assert [o.kanal for o in d["NL"].fiyat_onerileri] == ["pazaryeri", "kendi_site"]
+    assert d["NL"].fiyat_onerileri[0].karar == "mantikli_degil" and d["TR"].fiyat_onerileri[0].karar == "mantikli"

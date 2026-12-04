@@ -68,6 +68,7 @@ export interface UlkePuani {
   sira_araligi: [number, number];
   uyarilar: string[];
   net_kar?: NetKar | null;
+  fiyat_onerileri?: FiyatOnerisi[];
 }
 
 export type SatisModeli = "pazaryeri" | "kendi_site" | "toptan";
@@ -78,6 +79,7 @@ export interface FirmaProfili {
   test_payi_pct: number;
   aylik_kapasite?: number | null;
   baslangic?: string | null;
+  fiyat_carpani?: number;
 }
 
 export interface Kalem { ad: string; alt: number; ust: number; dayanak: Dayanak[]; not_: string; }
@@ -91,6 +93,21 @@ export interface NetKar {
   marj_ust_pct: number;
   model: string;
   uyarilar: string[];
+  basabas_alt?: number | null;
+  basabas_ust?: number | null;
+}
+
+export interface FiyatOnerisi {
+  kanal: SatisModeli;
+  kanal_ad: string;
+  carpan: number;
+  fiyat_usd: number;
+  panel_fiyat_usd?: number | null;
+  net_kar: NetKar;
+  basabas_alt?: number | null;
+  basabas_ust?: number | null;
+  karar: "mantikli" | "riskli" | "mantikli_degil";
+  gerekce: string;
 }
 
 export interface DalgaUlke { ulke: string; ad: string; giris_tarihi: string; neden: string[]; }
@@ -245,7 +262,7 @@ export function stratejiKaydet(k: KayitliStrateji) {
 }
 
 const FIRMA_KEY = "mw-firma";
-export const VARSAYILAN_FIRMA: FirmaProfili = { satis_modeli: "pazaryeri", pazarlama_butcesi_usd: 15000, test_payi_pct: 30, aylik_kapasite: null, baslangic: null };
+export const VARSAYILAN_FIRMA: FirmaProfili = { satis_modeli: "pazaryeri", pazarlama_butcesi_usd: 15000, test_payi_pct: 30, aylik_kapasite: null, baslangic: null, fiyat_carpani: 3 };
 
 /** Firma profili: satış modeli, bütçe, kapasite. Tarayıcıda saklanır; her ürün analizinde yeniden sorulmaz. */
 export function firmaProfili(): FirmaProfili | null {

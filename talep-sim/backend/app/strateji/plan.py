@@ -37,6 +37,8 @@ class FirmaProfili(BaseModel):
     test_payi_pct: float = Field(30, ge=5, le=100, description="Bütçenin ilk 4 haftalık teste ayrılan payı")
     aylik_kapasite: Optional[int] = Field(None, ge=1)
     baslangic: Optional[date] = None
+    fiyat_carpani: float = Field(3.0, ge=1.0, le=10.0,
+                                 description="Önerilen satış fiyatı = birim maliyet × çarpan (KDV dahil) [K]")
 
 
 class Kalem(BaseModel):
@@ -56,6 +58,22 @@ class NetKar(BaseModel):
     marj_ust_pct: float
     model: str
     uyarilar: List[str] = []
+    basabas_alt: Optional[float] = None   # iyimser senaryoda başabaş fiyat (yalnızca zarar varsa hesaplanır)
+    basabas_ust: Optional[float] = None   # kötümser senaryoda
+
+
+class FiyatOnerisi(BaseModel):
+    """Bir ülke ve satış kanalı için maliyet × çarpan fiyatında birim kâr ve girişin mantıklı olup olmadığı."""
+    kanal: SatisModeli
+    kanal_ad: str
+    carpan: float
+    fiyat_usd: float                     # KDV dahil raf fiyatı = maliyet × çarpan [K]
+    panel_fiyat_usd: Optional[float]     # simülasyonun önerdiği fiyat [S]
+    net_kar: NetKar
+    basabas_alt: Optional[float]
+    basabas_ust: Optional[float]
+    karar: Literal["mantikli", "riskli", "mantikli_degil"]
+    gerekce: str
 
 
 class Etkinlik(BaseModel):
@@ -217,20 +235,22 @@ def net_kar(ulke: str, fiyat_usd: float, maliyet_usd: float, model: SatisModeli,
                           not_="Tekli ürün ekranında girilen birim maliyet"))
     kar_alt = gelir_alt - kom[0] - nav[1] - g[0] - iade[0] - maliyet_usd - (f("b2c_kalem_vergisi_eur") * eu if model != "toptan" else 0)
     kar_ust = gelir_ust - kom[1] - nav[0] - g[1] - iade[1] - maliyet_usd - (f("b2c_kalem_vergisi_eur") * eu if model != "toptan" else 0)
-    if kar_alt < 0:
+    bb: Tuple[Optional[float], Optional[float]] = (None, None)
+    if kar_alt < 0 and not _basabas_icinde:
+        bb = (basabas_fiyat(ulke, maliyet_usd, model, nabiz, iade_pct, paket_dir, iyimser=True),
+              basabas_fiyat(ulke, maliyet_usd, model, nabiz, iade_pct, paket_dir, iyimser=False))
+    if kar_ust < 0:
+        uyar.append("İyimser senaryoda bile ürün başına zarar var")
+    elif kar_alt < 0:
         uyar.append("Kötümser senaryoda ürün başına zarar var")
-        if not _basabas_icinde:
-            bb = (basabas_fiyat(ulke, maliyet_usd, model, nabiz, iade_pct, paket_dir, iyimser=True),
-                  basabas_fiyat(ulke, maliyet_usd, model, nabiz, iade_pct, paket_dir, iyimser=False))
-            if bb[0] and bb[1]:
-                uyar.append(f"Bu kanal ve maliyetle zarar etmemek için satış fiyatı (KDV dahil) en az ${bb[0]:.0f}-{bb[1]:.0f} "
-                            f"olmalı; şu an ${fiyat_usd:.2f}, maliyetin {fiyat_usd / maliyet_usd:.1f} katı"
-                            if maliyet_usd > 0 else "")
+    if bb[0] and bb[1] and maliyet_usd > 0:
+        uyar.append(f"Bu kanal ve maliyetle zarar etmemek için satış fiyatı (KDV dahil) en az ${bb[0]:.0f}-{bb[1]:.0f} "
+                    f"olmalı; şu an ${fiyat_usd:.2f}, maliyetin {fiyat_usd / maliyet_usd:.1f} katı")
     return NetKar(fiyat_usd=round(fiyat_usd, 2), kalemler=[k.model_copy(update={"alt": round(k.alt, 2), "ust": round(k.ust, 2)})
                                                            for k in kalemler],
                   kar_alt=round(kar_alt, 2), kar_ust=round(kar_ust, 2),
                   marj_alt_pct=round(kar_alt / fiyat_usd * 100, 1), marj_ust_pct=round(kar_ust / fiyat_usd * 100, 1),
-                  model=MODEL_AD[model], uyarilar=uyar)
+                  model=MODEL_AD[model], uyarilar=uyar, basabas_alt=bb[0], basabas_ust=bb[1])
 
 
 def basabas_fiyat(ulke: str, maliyet_usd: float, model: SatisModeli, nabiz: Optional[Nabiz],
@@ -247,6 +267,40 @@ def basabas_fiyat(ulke: str, maliyet_usd: float, model: SatisModeli, nabiz: Opti
         m = (lo + hi) / 2
         lo, hi = (m, hi) if kar(m) < 0 else (lo, m)
     return round(hi, 2)
+
+
+def fiyat_onerisi(ulke: str, maliyet_usd: float, kanal: SatisModeli, carpan: float, nabiz: Optional[Nabiz],
+                  iade_pct: Optional[Tuple[float, float]] = None, panel_fiyat: Optional[float] = None,
+                  paket_dir: Path = PAKET_DIR) -> Optional[FiyatOnerisi]:
+    """Maliyet × çarpan fiyatında (KDV dahil) birim kâr. Kötümser senaryoda da kâr varsa mantıklı, yalnızca iyimserde
+    varsa riskli, iyimserde bile zarar varsa bu kanal ve ülke için giriş mantıklı değil [K]."""
+    if maliyet_usd <= 0:
+        return None
+    fiyat = round(maliyet_usd * carpan, 2)
+    nk = net_kar(ulke, fiyat, maliyet_usd, kanal, nabiz, iade_pct, paket_dir)
+    if nk is None:
+        return None
+    bb = (basabas_fiyat(ulke, maliyet_usd, kanal, nabiz, iade_pct, paket_dir, iyimser=True),
+          basabas_fiyat(ulke, maliyet_usd, kanal, nabiz, iade_pct, paket_dir, iyimser=False))
+    bb_txt = (f"başabaş ${bb[0]:.0f}-{bb[1]:.0f} (maliyetin {bb[0] / maliyet_usd:.1f}-{bb[1] / maliyet_usd:.1f} katı)"
+              if bb[0] and bb[1] else "başabaş fiyat hesaplanamadı")
+    kar = f"ürün başına ${nk.kar_alt:,.2f} ile ${nk.kar_ust:,.2f}"
+    if nk.kar_alt > 0:
+        karar, ger = "mantikli", f"{carpan:g} kat fiyatta (${fiyat:,.2f}) her senaryoda kâr: {kar}."
+    elif nk.kar_ust > 0:
+        karar, ger = "riskli", (f"{carpan:g} kat fiyatta (${fiyat:,.2f}) kâr kargo, komisyon ve iadenin düşük kalmasına "
+                                f"bağlı: {kar}; {bb_txt}.")
+    else:
+        buyuk = max(nk.kalemler, key=lambda k: k.alt if k.ad != "Ürün maliyeti" else -1)
+        kar = f"ürün başına ${-nk.kar_ust:,.2f} ile ${-nk.kar_alt:,.2f}"
+        karar, ger = "mantikli_degil", (f"{carpan:g} kat fiyatta (${fiyat:,.2f}) bile {kar} zarar; {bb_txt}. En büyük "
+                                        f"gider kalemi: {buyuk.ad} (${buyuk.ust:,.2f}-{buyuk.alt:,.2f}). Bu kanal ve "
+                                        "maliyetle bu pazara girmek mantıklı değil.")
+    if panel_fiyat and karar != "mantikli_degil" and fiyat > panel_fiyat * 1.3:
+        ger += (f" Dikkat: bu fiyat panelin önerdiği ${panel_fiyat:,.2f}'in {fiyat / panel_fiyat:.1f} katı; bu fiyatta "
+                "talep düşebilir, fiyat testi gerekir.")
+    return FiyatOnerisi(kanal=kanal, kanal_ad=MODEL_AD[kanal], carpan=carpan, fiyat_usd=fiyat, panel_fiyat_usd=panel_fiyat,
+                        net_kar=nk, basabas_alt=bb[0], basabas_ust=bb[1], karar=karar, gerekce=ger)
 
 
 def kar_puani(nk: NetKar) -> float:
