@@ -601,3 +601,14 @@ def test_ozette_olmayan_iddia_elenir():
     assert not uydurma_iddia("Yün karışımlı düğmeli örme hırka", u)
     assert not uydurma_iddia("Pamuklu tişört", "pamuk tişört")
     assert not uydurma_iddia("Derin renkler, safari esintisi", "Kadın hırka")
+
+
+def test_son_analiz_sunucuda_saklanir(veri_dir):
+    from app.main import _son_sonuc_yolu
+    c = TestClient(app)
+    p = _son_sonuc_yolu()
+    if p.exists():
+        p.unlink()
+    assert c.get("/api/runs/son").status_code == 404
+    p.write_text('{"run_id": "x", "bitis": "2026-12-04T07:00:00+00:00", "urun_adi": "Kaban", "birim_maliyet": 40, "sonuc": {}}')
+    assert c.get("/api/runs/son").json()["urun_adi"] == "Kaban"

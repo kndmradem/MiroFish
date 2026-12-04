@@ -215,6 +215,20 @@ export function sonAnaliziKaydet(res: PredictionResponse, urunAdi: string, birim
   try { localStorage.setItem(SON_KEY, JSON.stringify(a)); } catch { /* yok say */ }
 }
 
+/** Sunucuda biten son tekli analiz. Tarayıcıdaki kayıt yoksa ya da daha eskiyse onu kaydedip döner. */
+export async function sonAnalizSunucudan(yerel: SonAnaliz | null): Promise<SonAnaliz | null> {
+  try {
+    const r = await fetch(`${API_URL}/api/runs/son`);
+    if (!r.ok) return yerel;
+    const s = await r.json() as { bitis: string; urun_adi: string; birim_maliyet: number; sonuc: PredictionResponse };
+    if (yerel && yerel.zaman >= s.bitis) return yerel;
+    sonAnaliziKaydet(s.sonuc, s.urun_adi, s.birim_maliyet);
+    const a = sonAnaliz();
+    if (a) { a.zaman = s.bitis; try { localStorage.setItem(SON_KEY, JSON.stringify(a)); } catch { /* yok say */ } }
+    return a;
+  } catch { return yerel; }
+}
+
 export function sonAnaliz(): SonAnaliz | null {
   try { const s = localStorage.getItem(SON_KEY); return s ? JSON.parse(s) : null; } catch { return null; }
 }

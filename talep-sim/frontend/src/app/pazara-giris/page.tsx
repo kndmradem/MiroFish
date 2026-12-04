@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import {
   type Dalga, type Dayanak, type FirmaProfili, type Gosterge, type KanalPlani, type KayitliStrateji, type Nabiz, type NetKar,
   type SatisModeli, type SiralamaSonucu, type SonAnaliz, type Ulke, type UlkePuani,
-  VARSAYILAN_FIRMA, fetchNabiz, fetchUlkeler, firmaKaydet, firmaProfili, kayitliStrateji, siralama, sonAnaliz, stratejiKaydet, tazeleNabiz,
+  VARSAYILAN_FIRMA, fetchNabiz, fetchUlkeler, firmaKaydet, firmaProfili, kayitliStrateji, siralama, sonAnaliz, sonAnalizSunucudan, stratejiKaydet, tazeleNabiz,
 } from "@/lib/strateji-api";
 import { IsBirlikleri } from "./is-birlikleri";
 import { MesajReklam } from "./mesaj-reklam";
@@ -261,13 +261,14 @@ export default function PazaraGirisPage() {
   const [tab, setTab] = useState("nabiz");
 
   useEffect(() => {
-    const a = sonAnaliz();
-    setAnaliz(a);
+    setAnaliz(sonAnaliz());
     const fp = firmaProfili();
     if (fp) setFirmaState(fp);
     const k = kayitliStrateji();
-    Promise.all([fetchUlkeler(), fetchNabiz()])
-      .then(([us, n]) => {
+    // Tarayıcıda kayıt yoksa (sonuç gelmeden sayfadan çıkıldıysa) sunucudaki son analiz kullanılır
+    Promise.all([fetchUlkeler(), fetchNabiz(), sonAnalizSunucudan(sonAnaliz())])
+      .then(([us, n, a]) => {
+        setAnaliz(a);
         setUlkeler(us);
         setNabiz(n);
         const bolgeler = new Set((a?.bolgeler ?? []).map((b) => b.bolge));
