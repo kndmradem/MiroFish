@@ -215,13 +215,14 @@ export function sonAnaliziKaydet(res: PredictionResponse, urunAdi: string, birim
   try { localStorage.setItem(SON_KEY, JSON.stringify(a)); } catch { /* yok say */ }
 }
 
-/** Sunucuda biten son tekli analiz. Tarayıcıdaki kayıt yoksa ya da daha eskiyse onu kaydedip döner. */
+/** Sunucuda biten son tekli analiz esas alınır (ad ve maliyet o koşunun gerçek değeri); sunucuya ulaşılamazsa
+ *  ya da kayıt yoksa tarayıcıdaki kayıt kullanılır. Tarayıcı kaydı yeniden bağlanmada formdaki varsayılan ad/maliyetle
+ *  yazılmış olabildiği için öncelik sunucudadır. */
 export async function sonAnalizSunucudan(yerel: SonAnaliz | null): Promise<SonAnaliz | null> {
   try {
     const r = await fetch(`${API_URL}/api/runs/son`);
     if (!r.ok) return yerel;
     const s = await r.json() as { bitis: string; urun_adi: string; birim_maliyet: number; sonuc: PredictionResponse };
-    if (yerel && yerel.zaman >= s.bitis) return yerel;
     sonAnaliziKaydet(s.sonuc, s.urun_adi, s.birim_maliyet);
     const a = sonAnaliz();
     if (a) { a.zaman = s.bitis; try { localStorage.setItem(SON_KEY, JSON.stringify(a)); } catch { /* yok say */ } }

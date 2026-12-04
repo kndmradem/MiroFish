@@ -629,3 +629,14 @@ def test_marka_profilinde_yabanci_yazi_sizintisi_atilir():
     assert p.typical_customer == "" and "Çince" in p.warning and p.positioning.startswith("Uygun")
     raw["typical_customer"] = "25-40 yaş kadınlar, fiyat bilinçli. 他们喜欢便宜的。"
     assert parse_brand_profile(raw, "X", False).typical_customer == "25-40 yaş kadınlar, fiyat bilinçli."
+
+
+def test_net_kar_dusuk_fiyatta_basabas_fiyati_soyler():
+    # Gerçek vaka: 9$ maliyetli sütyen NL'de 16.45$ (KDV dahil) önerilmiş; tek paket kargo + 3 EUR vergi + komisyon
+    nk = P.net_kar("NL", 16.45, 9.0, "pazaryeri", None, (20, 30))
+    assert -20 < nk.kar_alt < nk.kar_ust < 0                      # gerçekten zarar, ama 25.50 sızıntısındaki -35 değil
+    assert next(k for k in nk.kalemler if k.ad == "Ürün maliyeti").alt == 9.0
+    assert any("en az $" in u for u in nk.uyarilar)
+    bb = P.basabas_fiyat("NL", 9.0, "pazaryeri", None, (20, 30))
+    assert abs(P.net_kar("NL", bb, 9.0, "pazaryeri", None, (20, 30)).kar_ust) < 0.05
+    assert not any("en az $" in u for u in P.net_kar("NL", 60, 9.0, "pazaryeri", None).uyarilar)

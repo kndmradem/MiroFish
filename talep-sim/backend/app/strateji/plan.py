@@ -164,7 +164,8 @@ def eur_usd(nabiz: Optional[Nabiz]) -> Tuple[float, str, List[str]]:
 # ---------------------------------------------------------------- teslim maliyeti sonrası birim kâr
 
 def net_kar(ulke: str, fiyat_usd: float, maliyet_usd: float, model: SatisModeli, nabiz: Optional[Nabiz],
-            iade_pct: Optional[Tuple[float, float]] = None, paket_dir: Path = PAKET_DIR) -> Optional[NetKar]:
+            iade_pct: Optional[Tuple[float, float]] = None, paket_dir: Path = PAKET_DIR,
+            _basabas_icinde: bool = False) -> Optional[NetKar]:
     t = teslim_tablosu(paket_dir).get(ulke)
     if t is None or fiyat_usd <= 0:
         return None
@@ -218,11 +219,34 @@ def net_kar(ulke: str, fiyat_usd: float, maliyet_usd: float, model: SatisModeli,
     kar_ust = gelir_ust - kom[1] - nav[0] - g[1] - iade[1] - maliyet_usd - (f("b2c_kalem_vergisi_eur") * eu if model != "toptan" else 0)
     if kar_alt < 0:
         uyar.append("Kötümser senaryoda ürün başına zarar var")
+        if not _basabas_icinde:
+            bb = (basabas_fiyat(ulke, maliyet_usd, model, nabiz, iade_pct, paket_dir, iyimser=True),
+                  basabas_fiyat(ulke, maliyet_usd, model, nabiz, iade_pct, paket_dir, iyimser=False))
+            if bb[0] and bb[1]:
+                uyar.append(f"Bu kanal ve maliyetle zarar etmemek için satış fiyatı (KDV dahil) en az ${bb[0]:.0f}-{bb[1]:.0f} "
+                            f"olmalı; şu an ${fiyat_usd:.2f}, maliyetin {fiyat_usd / maliyet_usd:.1f} katı"
+                            if maliyet_usd > 0 else "")
     return NetKar(fiyat_usd=round(fiyat_usd, 2), kalemler=[k.model_copy(update={"alt": round(k.alt, 2), "ust": round(k.ust, 2)})
                                                            for k in kalemler],
                   kar_alt=round(kar_alt, 2), kar_ust=round(kar_ust, 2),
                   marj_alt_pct=round(kar_alt / fiyat_usd * 100, 1), marj_ust_pct=round(kar_ust / fiyat_usd * 100, 1),
                   model=MODEL_AD[model], uyarilar=uyar)
+
+
+def basabas_fiyat(ulke: str, maliyet_usd: float, model: SatisModeli, nabiz: Optional[Nabiz],
+                  iade_pct: Optional[Tuple[float, float]] = None, paket_dir: Path = PAKET_DIR,
+                  iyimser: bool = True) -> Optional[float]:
+    """Birim kârı sıfırlayan en düşük satış fiyatı (KDV dahil, USD). İyimser: düşük kargo/komisyon senaryosu."""
+    def kar(p: float) -> float:
+        nk = net_kar(ulke, p, maliyet_usd, model, nabiz, iade_pct, paket_dir, _basabas_icinde=True)
+        return (nk.kar_ust if iyimser else nk.kar_alt) if nk else -1.0
+    lo, hi = 0.01, 2000.0
+    if kar(hi) < 0:
+        return None
+    for _ in range(50):
+        m = (lo + hi) / 2
+        lo, hi = (m, hi) if kar(m) < 0 else (lo, m)
+    return round(hi, 2)
 
 
 def kar_puani(nk: NetKar) -> float:

@@ -383,7 +383,9 @@ async def run_prediction(req: PredictionRequest, engine: SimulationEngine, profi
 async def predict(req: PredictionRequest, engine: SimulationEngine = Depends(get_engine),
                   profiler: BrandProfiler = Depends(get_profiler),
                   advisor: Advisor = Depends(get_advisor)) -> PredictionResponse:
-    return await run_prediction(req, engine, profiler, advisor)
+    resp = await run_prediction(req, engine, profiler, advisor)
+    _son_sonucu_yaz("tek-istek", req, json.loads(resp.model_dump_json()))
+    return resp
 
 
 class Run:
