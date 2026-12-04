@@ -23,6 +23,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from pydantic import BaseModel
 
 from .. import audience as audlib
+from ..services.llm import KaliciLLMError
 from ..panel import prompts as PP
 from ..panel.engine import member_label
 from ..panel.library import PanelMember, PanelStore, sample_panel
@@ -213,6 +214,8 @@ async def varyant_uret(llm, urun_adi: str, urun_ozeti: str, fiyat_usd: Optional[
             istem += ("\n\nÖNCEKİ DENEMEDE ELENENLER (aynı hatayı yapma): " + " | ".join(elenen[-4:]))
         try:
             j = await llm.chat_json(VARYANT_SISTEM, istem)
+        except KaliciLLMError:
+            raise   # kredi/anahtar hatası: yeniden denemek ya da başka dile geçmek işe yaramaz
         except Exception as e:  # noqa: BLE001
             elenen.append(f"model hatası: {str(e)[:80]}")
             continue

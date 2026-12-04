@@ -4,6 +4,7 @@ import os
 from datetime import date
 from typing import List, Optional
 
+from ..services.llm import KaliciLLMError
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -152,6 +153,8 @@ async def reklam_testi(ist: ReklamTestiIstegi) -> R.ReklamTestiSonucu:
                                     ist.urun_adi, ist.urun_ozeti, ist.fiyat_usd, ist.hedef_kitle, ist.varyant_sayisi,
                                     ist.panel or min(cfg.panel_size, 12), cfg.panel_concurrency, yazar,
                                     ist.dil)
+    except KaliciLLMError as e:
+        raise HTTPException(status_code=502, detail=f"Reklam metni yazılamadı. {e}") from e
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Reklam testi yapılamadı: {str(e)[:300]}") from e
 

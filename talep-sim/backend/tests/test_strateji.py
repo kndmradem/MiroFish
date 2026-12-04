@@ -545,3 +545,19 @@ def test_yazar_saglayici_secimi(monkeypatch):
     monkeypatch.delenv("STRATEJI_YAZAR_LLM_SAGLAYICI")
     monkeypatch.setenv("STRATEJI_YAZAR_LLM_MODEL", "claude-sonnet-5-5")
     assert isinstance(RT._yazar_llm(None), AnthropicClient)
+
+
+def test_gemini_kredi_bitince_hemen_acik_hata():
+    from app.services.llm import GeminiClient, KaliciLLMError
+    cagri = []
+
+    def h(req):
+        cagri.append(1)
+        return httpx.Response(402, json={"error": {"message": "Your prepayment credits are depleted.",
+                                                   "status": "RESOURCE_EXHAUSTED"}})
+    c = GeminiClient("g", "gemini-4-argon", ["gemini-3.8-flash"], bekleme=0,
+                     client=httpx.AsyncClient(transport=httpx.MockTransport(h)))
+    ul = {u.ulke: u for u in N.ulkeler()}
+    with pytest.raises(KaliciLLMError, match="kredisi bitti.*gemini-4-argon.*depleted"):
+        asyncio.run(R.reklam_testi(c, PanelStore(), ul["AE"], None, date(2026, 12, 4), "Hırka", panel=6))
+    assert len(cagri) == 1                                  # ne tekrar ne başka dil denenir

@@ -13,6 +13,10 @@ class LLMError(RuntimeError):
     pass
 
 
+class KaliciLLMError(LLMError):
+    """Tekrar denemekle düzelmeyen hata (anahtar, kredi, yetki). Kullanıcıya olduğu gibi gösterilir."""
+
+
 def http_error_text(resp: httpx.Response) -> str:
     """Sunucunun cevap gövdesini de içeren hata metni (Ollama 400'ün nedenini gövdede yazar)."""
     return f"HTTP {resp.status_code} {resp.request.url}: {resp.text.strip()[:600] or '(boş cevap)'}"
@@ -116,6 +120,20 @@ class GeminiClient:
                 "generationConfig": {"responseMimeType": "application/json", "maxOutputTokens": self.max_token}}
 
     @staticmethod
+    def _kalici_mesaj(resp: httpx.Response, model: str) -> str:
+        try:
+            g = resp.json().get("error", {}).get("message", "")
+        except ValueError:
+            g = resp.text[:300]
+        if resp.status_code == 402:
+            bas = "Gemini kredisi bitti: AI Studio'da (ai.studio/projects) projenin faturalandırmasından kredi yükleyin"
+        elif resp.status_code in (401, 403):
+            bas = "Gemini anahtarı geçersiz ya da bu modele yetkisi yok: STRATEJI_YAZAR_LLM_API_KEY'i kontrol edin"
+        else:
+            bas = "Gemini isteği reddetti"
+        return f"{bas}. (HTTP {resp.status_code}, model {model}; Google: {g.strip()[:300]})"
+
+    @staticmethod
     def _metin(j: dict) -> str:
         aday = (j.get("candidates") or [{}])[0]
         parcalar = (aday.get("content") or {}).get("parts") or []
@@ -139,13 +157,13 @@ class GeminiClient:
                         break                          # sıradaki yedek modele geç
                     if resp.status_code in self.GECICI:
                         raise httpx.HTTPStatusError(http_error_text(resp), request=resp.request, response=resp)
-                    if resp.status_code >= 400:     # 400/401/403: anahtar ya da istek hatası, tekrarla düzelmez
-                        raise LLMError(f"Gemini: {http_error_text(resp)}")
+                    if resp.status_code >= 400:     # 400/401/402/403: anahtar, kredi ya da istek hatası
+                        raise KaliciLLMError(self._kalici_mesaj(resp, model))
                     self.model = model
                     return extract_json(self._metin(resp.json()))
+                except KaliciLLMError:
+                    raise
                 except LLMError as e:
-                    if str(e).startswith("Gemini: "):
-                        raise
                     last = e                           # bozuk/boş JSON: bir kez daha sor
                 except (httpx.HTTPError, ValueError, KeyError, IndexError) as e:
                     last = e if str(e) else LLMError(type(e).__name__)
