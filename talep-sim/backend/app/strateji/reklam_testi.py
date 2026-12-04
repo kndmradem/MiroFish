@@ -121,7 +121,10 @@ def varyant_istemi(urun_adi: str, urun_ozeti: str, fiyat_usd: Optional[float], u
             "başlığı ve metni diğerlerinden farklı olsun (aynı metni tekrar etme); başlık ve metin tamamen {dil} olsun, "
             "içine Türkçe ya da başka dilden kelime karıştırma; ürünün adını da {dil} karşılığıyla yaz (Türkçe ürün adını aynen "
             "kullanma); başlık bu ürüne uysun (başka ürün türünü çağrıştırmasın); "
-            "indirim, yüzde, ücretsiz kargo, 'sınırlı süre' gibi verilmemiş bir kampanya vaadi yazma; 'ceviri' alanı reklamın TÜRKÇE çevirisi olsun (İngilizce "
+            "indirim, yüzde, ücretsiz kargo, 'sınırlı süre' gibi verilmemiş bir kampanya vaadi yazma; ürün özetinde olmayan "
+            "malzeme ya da özellik iddiası yazma (ör. yün karışımı ürüne 'saf yün', '%100 yün', 'kaşmir' deme; özette yoksa "
+            "'su geçirmez', 'organik', 'el yapımı' gibi iddia yok); ürün adı için bu ülkenin e-ticaret sitelerinde en yaygın "
+            "kullanılan kelimeyi seç (ör. Körfez Arapçasında hırka için 'كارديغان'); 'ceviri' alanı reklamın TÜRKÇE çevirisi olsun (İngilizce "
             "değil); takvim tarihleri yaklaşık olduğu için reklama gün/ay tarihi yazma. Şema: "
             '{"varyantlar": [{"aci": str, "baslik": str, "metin": str, "ceviri": str, "onerilen_kitle": str}]}'
             ).replace("{dil}", dil)
@@ -167,6 +170,22 @@ def dil_sorunu(metin: str, dil: str) -> str:
 
 _TEKLIF = re.compile(r"\d+\s*%|%\s*\d+|\b(off|discount|sale|limited[- ]time|free shipping|indirim|скидк\w*|خصم|تخفيض)\b",
                      re.IGNORECASE)
+
+
+_IDDIA = {"saf": "saf", "%100": "%100", "yüzde yüz": "%100", "kaşmir": "kaşmir", "ipek": "ipek", "organik": "organik",
+          "el yapımı": "el yapımı", "su geçirmez": "su geçirmez", "merinos": "merinos", "keten": "keten",
+          "deri": "deri", "pamuklu": "pamuk", "pamuk": "pamuk"}
+
+
+def uydurma_iddia(ceviri: str, urun: str) -> str:
+    """Türkçe çeviride, ürün adı/özetinde geçmeyen malzeme ya da özellik iddiası var mı (ör. karışıma 'saf yün')."""
+    c, u = f" {ceviri.lower()} ", f" {urun.lower()} "
+    for k, kok in _IDDIA.items():
+        if re.search(rf"(?<!\w){re.escape(k)}(?!\w)", c) and kok not in u:
+            return f"ürün özetinde olmayan iddia ('{k}')"
+    if "karışım" in u and ("saf " in c or "%100" in c or "yüzde yüz" in c):
+        return "karışım ürüne saf/%100 deniyor"
+    return ""
 
 
 def uydurma_teklif(metin: str) -> str:
@@ -231,7 +250,8 @@ async def varyant_uret(llm, urun_adi: str, urun_ozeti: str, fiyat_usd: Optional[
                 if kalan:
                     sorun = f"Türkçe ürün adı çevrilmemiş ('{kalan[0]}')"
             if not sorun:
-                sorun = uydurma_teklif(f"{t['baslik']} {t['metin']}")
+                sorun = (uydurma_teklif(f"{t['baslik']} {t['metin']}")
+                         or uydurma_iddia(str(t.get("ceviri", "")), f"{urun_adi} {urun_ozeti}"))
             if not sorun and not str(t.get("onerilen_kitle", "")).strip():
                 sorun = "önerilen kitle boş"
             imza = _imza(str(t["metin"]))

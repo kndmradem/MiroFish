@@ -591,3 +591,13 @@ def test_gemini_403_te_yedek_modele_gecer():
         lambda r: httpx.Response(403, json={"error": {"message": "no"}}))))
     with pytest.raises(KaliciLLMError, match="Denenen modeller: a"):
         asyncio.run(hepsi.chat_json("s", "p"))
+
+
+def test_ozette_olmayan_iddia_elenir():
+    from app.strateji.reklam_testi import uydurma_iddia
+    u = "Kadın örme hırka yün karışımlı, düğmeli, uzun kollu örme hırka"
+    assert uydurma_iddia("Saf yün hırka, Ramazan için", u)
+    assert uydurma_iddia("Kaşmir dokunuşlu hırka", u)
+    assert not uydurma_iddia("Yün karışımlı düğmeli örme hırka", u)
+    assert not uydurma_iddia("Pamuklu tişört", "pamuk tişört")
+    assert not uydurma_iddia("Derin renkler, safari esintisi", "Kadın hırka")
