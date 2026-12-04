@@ -159,7 +159,9 @@ class GeminiClient:
     async def chat_json(self, system: str, prompt: str, retries: int = 1):
         import asyncio
         last: Optional[Exception] = None
-        for model in [self.model, *self.yedekler]:
+        modeller = [self.model, *self.yedekler]
+        denenen: list = []
+        for model in modeller:
             for i in range(self.deneme):
                 try:
                     if self.min_aralik:
@@ -172,15 +174,18 @@ class GeminiClient:
                                                   headers={"x-goog-api-key": self.api_key,
                                                            "content-type": "application/json"},
                                                   json=self._govde(system, prompt))
-                    if resp.status_code == 404:
-                        last = LLMError(f"Gemini modeli bulunamadı: {model}")
-                        break                          # sıradaki yedek modele geç
+                    if resp.status_code in (403, 404) and model != modeller[-1]:
+                        # bu model hesapta yok ya da bu katmanda yetki yok: sıradaki yedek modele geç
+                        last = KaliciLLMError(self._kalici_mesaj(resp, model))
+                        denenen.append(f"{model} (HTTP {resp.status_code})")
+                        break
                     if resp.status_code == 429 and self.min_aralik:   # ücretsiz kota doldu: Google'ın önerdiği kadar bekle
                         await asyncio.sleep(self._retry_saniye(resp, self.bekleme * 15 * (2 ** i)))
                     if resp.status_code in self.GECICI:
                         raise httpx.HTTPStatusError(http_error_text(resp), request=resp.request, response=resp)
                     if resp.status_code >= 400:     # 400/401/402/403: anahtar, kredi ya da istek hatası
-                        raise KaliciLLMError(self._kalici_mesaj(resp, model))
+                        on = f"Denenen modeller: {', '.join(denenen)}. " if denenen else ""
+                        raise KaliciLLMError(on + self._kalici_mesaj(resp, model))
                     self.model = model
                     return extract_json(self._metin(resp.json()))
                 except KaliciLLMError:
@@ -191,4 +196,6 @@ class GeminiClient:
                     last = e if str(e) else LLMError(type(e).__name__)
                 if i < self.deneme - 1:
                     await asyncio.sleep(self.bekleme * (2 ** i))
+        if isinstance(last, KaliciLLMError):
+            raise last
         raise LLMError(f"Gemini çağrısı başarısız: {last}") from last

@@ -575,3 +575,19 @@ def test_gemini_ucretsiz_plan(monkeypatch):
     r = httpx.Response(429, json={"error": {"details": [{"@type": "type.googleapis.com/google.rpc.RetryInfo",
                                                          "retryDelay": "12s"}]}})
     assert GeminiClient._retry_saniye(r, 30) == 12.0
+
+
+def test_gemini_403_te_yedek_modele_gecer():
+    from app.services.llm import GeminiClient, KaliciLLMError
+
+    def h(req):
+        if "gemini-3.1-flash-lite" in req.url.path:
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"ok": 1}'}]}}]})
+        return httpx.Response(403, json={"error": {"message": "The caller does not have permission"}})
+    c = GeminiClient("g", "gemini-3.5-flash", ["gemini-3-flash-preview", "gemini-3.1-flash-lite"], bekleme=0,
+                     client=httpx.AsyncClient(transport=httpx.MockTransport(h)))
+    assert asyncio.run(c.chat_json("s", "p")) == {"ok": 1} and c.model == "gemini-3.1-flash-lite"
+    hepsi = GeminiClient("g", "a", ["b"], bekleme=0, client=httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda r: httpx.Response(403, json={"error": {"message": "no"}}))))
+    with pytest.raises(KaliciLLMError, match="Denenen modeller: a"):
+        asyncio.run(hepsi.chat_json("s", "p"))

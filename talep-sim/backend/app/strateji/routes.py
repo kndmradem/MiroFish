@@ -140,7 +140,7 @@ GEMINI_YEDEK = "gemini-3.1-pro-preview,gemini-3.8-flash"
 # Ücretsiz katman (STRATEJI_YAZAR_LLM_PLAN=ucretsiz): fiyat sayfasında "Free of charge" olan modeller; Pro modeller
 # ücretsiz katmanda yok.
 GEMINI_UCRETSIZ = "gemini-3.5-flash"
-GEMINI_UCRETSIZ_YEDEK = "gemini-3-flash-preview,gemini-3.1-flash-lite"
+GEMINI_UCRETSIZ_YEDEK = "gemini-3.6-flash,gemini-3-flash-preview,gemini-3.1-flash-lite,gemini-2.5-flash"
 
 
 @router.post("/reklam-testi", response_model=R.ReklamTestiSonucu)
