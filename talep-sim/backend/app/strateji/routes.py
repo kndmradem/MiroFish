@@ -109,7 +109,8 @@ def _yazar_llm(cfg):
     model = os.environ.get("STRATEJI_YAZAR_LLM_MODEL", "").strip()
     saglayici = os.environ.get("STRATEJI_YAZAR_LLM_SAGLAYICI", "").strip().lower()
     if not model and saglayici == "gemini":
-        model = VARSAYILAN_GEMINI
+        ucretsiz = os.environ.get("STRATEJI_YAZAR_LLM_PLAN", "").strip().lower() in ("ucretsiz", "ücretsiz", "free")
+        model = GEMINI_UCRETSIZ if ucretsiz else VARSAYILAN_GEMINI
     if not model:
         return None
     if not saglayici:
@@ -123,8 +124,11 @@ def _yazar_llm(cfg):
                                                         "(STRATEJI_YAZAR_LLM_API_KEY)")
         if saglayici == "claude":
             return AnthropicClient(anahtar, model)
-        yedek = [m.strip() for m in os.environ.get("STRATEJI_YAZAR_LLM_YEDEK", GEMINI_YEDEK).split(",")]
-        return GeminiClient(anahtar, model, yedek)
+        ucretsiz = os.environ.get("STRATEJI_YAZAR_LLM_PLAN", "").strip().lower() in ("ucretsiz", "ücretsiz", "free")
+        varsayilan_yedek = GEMINI_UCRETSIZ_YEDEK if ucretsiz else GEMINI_YEDEK
+        yedek = [m.strip() for m in os.environ.get("STRATEJI_YAZAR_LLM_YEDEK", varsayilan_yedek).split(",")]
+        # Ücretsiz katman: istekler arası en az 7 sn (dakikada ~8 istek), 429'da daha uzun bekleme
+        return GeminiClient(anahtar, model, yedek, min_aralik=7.0 if ucretsiz else 0.0, deneme=5 if ucretsiz else 4)
     return LLMClient(anahtar or cfg.llm_api_key or "local",
                      os.environ.get("STRATEJI_YAZAR_LLM_BASE_URL") or cfg.llm_base_url, model)
 
@@ -133,6 +137,10 @@ def _yazar_llm(cfg):
 # ücretli planda. Hesapta yoksa sırayla yedeklere geçilir.
 VARSAYILAN_GEMINI = "gemini-4-argon"
 GEMINI_YEDEK = "gemini-3.1-pro-preview,gemini-3.8-flash"
+# Ücretsiz katman (STRATEJI_YAZAR_LLM_PLAN=ucretsiz): fiyat sayfasında "Free of charge" olan modeller; Pro modeller
+# ücretsiz katmanda yok.
+GEMINI_UCRETSIZ = "gemini-3.5-flash"
+GEMINI_UCRETSIZ_YEDEK = "gemini-3-flash-preview,gemini-3.1-flash-lite"
 
 
 @router.post("/reklam-testi", response_model=R.ReklamTestiSonucu)

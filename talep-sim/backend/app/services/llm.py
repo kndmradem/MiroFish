@@ -108,8 +108,10 @@ class GeminiClient:
 
     def __init__(self, api_key: str, model: str, yedekler: Optional[list] = None,
                  client: Optional[httpx.AsyncClient] = None, timeout: float = 600, deneme: int = 4,
-                 bekleme: float = 2.0, max_token: int = 16384):
+                 bekleme: float = 2.0, max_token: int = 16384, min_aralik: float = 0.0):
+        """`min_aralik`: iki istek arası en az saniye (ücretsiz katmanda dakikalık kota için; ücretli planda 0)."""
         self.api_key, self.model = api_key, model
+        self.min_aralik, self._son = min_aralik, 0.0
         self.yedekler = [m for m in (yedekler or []) if m and m != model]
         self.client = client or httpx.AsyncClient(timeout=timeout)
         self.deneme, self.bekleme, self.max_token = deneme, bekleme, max_token
@@ -120,13 +122,25 @@ class GeminiClient:
                 "generationConfig": {"responseMimeType": "application/json", "maxOutputTokens": self.max_token}}
 
     @staticmethod
+    def _retry_saniye(resp: httpx.Response, varsayilan: float) -> float:
+        """429 gövdesindeki RetryInfo.retryDelay ("27s") varsa onu, yoksa varsayılanı döner (en çok 90 sn)."""
+        try:
+            for d in resp.json().get("error", {}).get("details", []) or []:
+                if str(d.get("retryDelay", "")).endswith("s"):
+                    return min(float(d["retryDelay"][:-1]), 90.0)
+        except (ValueError, AttributeError):
+            pass
+        return min(varsayilan, 90.0)
+
+    @staticmethod
     def _kalici_mesaj(resp: httpx.Response, model: str) -> str:
         try:
             g = resp.json().get("error", {}).get("message", "")
         except ValueError:
             g = resp.text[:300]
         if resp.status_code == 402:
-            bas = "Gemini kredisi bitti: AI Studio'da (ai.studio/projects) projenin faturalandırmasından kredi yükleyin"
+            bas = ("Gemini 402 (ödeme gerekli): anahtarın bağlı olduğu faturalandırma hesabında kredi bitmiş. Ücretsiz "
+                   "katman için faturalandırması olmayan bir projenin anahtarını kullanın ya da kredi yükleyin")
         elif resp.status_code in (401, 403):
             bas = "Gemini anahtarı geçersiz ya da bu modele yetkisi yok: STRATEJI_YAZAR_LLM_API_KEY'i kontrol edin"
         else:
@@ -148,6 +162,12 @@ class GeminiClient:
         for model in [self.model, *self.yedekler]:
             for i in range(self.deneme):
                 try:
+                    if self.min_aralik:
+                        import time
+                        bekle = self._son + self.min_aralik - time.monotonic()
+                        if bekle > 0:
+                            await asyncio.sleep(bekle)
+                        self._son = time.monotonic()
                     resp = await self.client.post(self.URL.format(model=model),
                                                   headers={"x-goog-api-key": self.api_key,
                                                            "content-type": "application/json"},
@@ -155,6 +175,8 @@ class GeminiClient:
                     if resp.status_code == 404:
                         last = LLMError(f"Gemini modeli bulunamadı: {model}")
                         break                          # sıradaki yedek modele geç
+                    if resp.status_code == 429 and self.min_aralik:   # ücretsiz kota doldu: Google'ın önerdiği kadar bekle
+                        await asyncio.sleep(self._retry_saniye(resp, self.bekleme * 15 * (2 ** i)))
                     if resp.status_code in self.GECICI:
                         raise httpx.HTTPStatusError(http_error_text(resp), request=resp.request, response=resp)
                     if resp.status_code >= 400:     # 400/401/402/403: anahtar, kredi ya da istek hatası

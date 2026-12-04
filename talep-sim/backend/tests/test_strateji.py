@@ -558,6 +558,20 @@ def test_gemini_kredi_bitince_hemen_acik_hata():
     c = GeminiClient("g", "gemini-4-argon", ["gemini-3.8-flash"], bekleme=0,
                      client=httpx.AsyncClient(transport=httpx.MockTransport(h)))
     ul = {u.ulke: u for u in N.ulkeler()}
-    with pytest.raises(KaliciLLMError, match="kredisi bitti.*gemini-4-argon.*depleted"):
+    with pytest.raises(KaliciLLMError, match="402.*gemini-4-argon.*depleted"):
         asyncio.run(R.reklam_testi(c, PanelStore(), ul["AE"], None, date(2026, 12, 4), "Hırka", panel=6))
     assert len(cagri) == 1                                  # ne tekrar ne başka dil denenir
+
+
+def test_gemini_ucretsiz_plan(monkeypatch):
+    from app.services.llm import GeminiClient
+    from app.strateji import routes as RT
+    monkeypatch.setenv("STRATEJI_YAZAR_LLM_SAGLAYICI", "gemini")
+    monkeypatch.setenv("STRATEJI_YAZAR_LLM_PLAN", "ucretsiz")
+    monkeypatch.delenv("STRATEJI_YAZAR_LLM_MODEL", raising=False)
+    monkeypatch.setenv("STRATEJI_YAZAR_LLM_API_KEY", "g")
+    y = RT._yazar_llm(None)
+    assert y.model == "gemini-3.5-flash" and y.min_aralik > 0 and "pro" not in ",".join(y.yedekler)
+    r = httpx.Response(429, json={"error": {"details": [{"@type": "type.googleapis.com/google.rpc.RetryInfo",
+                                                         "retryDelay": "12s"}]}})
+    assert GeminiClient._retry_saniye(r, 30) == 12.0
