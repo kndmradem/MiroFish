@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Layers, LayoutGrid, Shirt, Store } from "lucide-react";
+import { Globe2, Layers, LayoutGrid, Shirt, Store } from "lucide-react";
 
 import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ const TABS = [
   { href: "/koleksiyon", label: "Koleksiyon", hint: "Koleksiyonun bütün ürünlerini toplu değerlendir", icon: Layers },
   { href: "/toplu", label: "Toplu ürün", hint: "Koleksiyonu olmayan ürünleri toplu yükle, her biri ayrı değerlendirilsin", icon: LayoutGrid },
   { href: "/yeni-magaza", label: "Yeni mağaza", hint: "Yeni bölgede mağaza öngörüsü", icon: Store },
+  { href: "/pazara-giris", label: "Pazara giriş", hint: "Güncel piyasa verisiyle hangi ülkeden başlanacağı", icon: Globe2 },
 ];
 
 /** Üst çubuk: ürün adı + mod sekmeleri. Her mod kendi sayfasıdır, sonuçları birbirini etkilemez. */

@@ -1,0 +1,17 @@
+ulke,kdv_pct,navlun_b2c_alt_usd,navlun_b2c_ust_usd,navlun_toptan_alt_usd,navlun_toptan_ust_usd,gumruk_pct_alt,gumruk_pct_ust,b2c_kalem_vergisi_eur,reklam_maliyet_katsayi,gerekce,kaynak_url,dogrulandi
+DE,19,6,12,0.8,2,0,0,3,1.0,"AB-TR gümrük birliği: A.TR belgesiyle giyimde gümrük vergisi yok; B2C 150 EUR altı gönderide kalem başı 3 EUR (1 Tem 2026'dan)",https://commission.europa.eu/news-and-media/news/ensuring-fairness-and-safety-eur3-customs-duty-low-value-parcels-2026-06-29_en,hayir
+NL,21,6,12,0.8,2,0,0,3,1.0,"AB-TR gümrük birliği; B2C 150 EUR altı kalem başı 3 EUR",https://commission.europa.eu/news-and-media/news/ensuring-fairness-and-safety-eur3-customs-duty-low-value-parcels-2026-06-29_en,hayir
+FR,20,6,12,0.8,2,0,0,3,1.0,"AB-TR gümrük birliği; B2C 150 EUR altı kalem başı 3 EUR",https://commission.europa.eu/news-and-media/news/ensuring-fairness-and-safety-eur3-customs-duty-low-value-parcels-2026-06-29_en,hayir
+IT,22,6,12,0.8,2,0,0,3,0.9,"AB-TR gümrük birliği; B2C 150 EUR altı kalem başı 3 EUR",https://commission.europa.eu/news-and-media/news/ensuring-fairness-and-safety-eur3-customs-duty-low-value-parcels-2026-06-29_en,hayir
+ES,21,6,12,0.8,2,0,0,3,0.8,"AB-TR gümrük birliği; B2C 150 EUR altı kalem başı 3 EUR",https://commission.europa.eu/news-and-media/news/ensuring-fairness-and-safety-eur3-customs-duty-low-value-parcels-2026-06-29_en,hayir
+PL,23,5,10,0.6,1.5,0,0,3,0.6,"AB-TR gümrük birliği; B2C 150 EUR altı kalem başı 3 EUR",https://commission.europa.eu/news-and-media/news/ensuring-fairness-and-safety-eur3-customs-duty-low-value-parcels-2026-06-29_en,hayir
+AT,20,6,12,0.8,2,0,0,3,1.0,"AB-TR gümrük birliği; B2C 150 EUR altı kalem başı 3 EUR",https://commission.europa.eu/news-and-media/news/ensuring-fairness-and-safety-eur3-customs-duty-low-value-parcels-2026-06-29_en,hayir
+BE,21,6,12,0.8,2,0,0,3,1.0,"AB-TR gümrük birliği; B2C 150 EUR altı kalem başı 3 EUR",https://commission.europa.eu/news-and-media/news/ensuring-fairness-and-safety-eur3-customs-duty-low-value-parcels-2026-06-29_en,hayir
+AE,5,8,15,1,2.5,5,5,0,0.8,"Körfez ortak gümrük tarifesi yaklaşık %5 (doğrulanacak)",,hayir
+SA,15,9,16,1,2.5,5,15,0,0.8,"Körfez ortak tarifesi; bazı kalemlerde daha yüksek (doğrulanacak)",,hayir
+QA,0,9,16,1,2.5,5,5,0,0.8,"Körfez ortak tarifesi (doğrulanacak)",,hayir
+KZ,12,8,15,1,2.5,8,12,0,0.3,"Avrasya Ekonomik Birliği tarifesi (doğrulanacak)",,hayir
+AZ,18,7,13,0.8,2,10,15,0,0.3,"Gümrük oranı doğrulanacak",,hayir
+UZ,12,9,16,1,2.5,10,20,0,0.3,"Gümrük oranı doğrulanacak",,hayir
+US,7,10,20,1.5,3.5,15,45,0,1.0,"Giyimde gümrük oranı yüksek ve ek tarifeler değişken; düşük değerli gönderi muafiyeti kaldırıldı (doğrulanacak). KDV yerine eyalet satış vergisi (ortalama varsayım)",,hayir
+TR,10,1.5,4,0.2,0.6,0,0,0,0.35,"İç pazar",,hayir

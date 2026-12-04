@@ -1,6 +1,7 @@
 """FastAPI giriş noktası: ürün talep ve fiyat simülasyonu."""
 import asyncio
 import json
+from datetime import datetime, timezone
 import logging
 import traceback
 import os
@@ -230,7 +231,10 @@ async def run_prediction(req: PredictionRequest, engine: SimulationEngine, profi
         raise HTTPException(status_code=502, detail=f"Simülasyon servisi hatası: {type(e).__name__}: {e}") from e
 
     # Hedef kitle: kullanıcı girdisi ya da ad/kategoriden tahmin. Motorlar paneli buna göre seçer/ağırlıklandırır.
-    aud = req.target_audience_info or audience.resolve(req.target_audience, req.product_name, specs=req.technical_specs)
+    # Kategori ve görsel açıklama da kullanılır: ad İngilizce ("Wire Bra") ya da ipuçsuz olsa da ürün kartı tipi söyler.
+    aud = req.target_audience_info or audience.resolve(
+        req.target_audience, req.product_name, category=str(card.get("style_category") or ""),
+        subcategory=str(card.get("visual_description") or "")[:300], specs=req.technical_specs)
     card["target_audience"] = aud.model_dump(mode="json")
     await emit({"stage": "card", "detail": f"Hedef kitle: {aud.label} ({aud.source}{': ' + aud.reason if aud.source == 'tahmin' else ''})"})
 
@@ -379,7 +383,9 @@ async def run_prediction(req: PredictionRequest, engine: SimulationEngine, profi
 async def predict(req: PredictionRequest, engine: SimulationEngine = Depends(get_engine),
                   profiler: BrandProfiler = Depends(get_profiler),
                   advisor: Advisor = Depends(get_advisor)) -> PredictionResponse:
-    return await run_prediction(req, engine, profiler, advisor)
+    resp = await run_prediction(req, engine, profiler, advisor)
+    _son_sonucu_yaz("tek-istek", req, json.loads(resp.model_dump_json()))
+    return resp
 
 
 class Run:
@@ -443,7 +449,9 @@ async def predict_stream(req: PredictionRequest, engine: SimulationEngine = Depe
         try:
             result = await run_prediction(req, engine, profiler, advisor,
                                           lambda ev: run.publish({"type": "progress", **ev}))
-            await run.publish({"type": "result", "data": json.loads(result.model_dump_json())})
+            data = json.loads(result.model_dump_json())
+            await run.publish({"type": "result", "data": data})
+            _son_sonucu_yaz(run.id, req, data)
         except HTTPException as e:
             await run.publish({"type": "error", "status": e.status_code, "detail": e.detail})
         except Exception as e:  # akış kopmasın, hata istemciye iletilsin
@@ -459,6 +467,31 @@ async def predict_stream(req: PredictionRequest, engine: SimulationEngine = Depe
 
     run.task = asyncio.create_task(work())  # referans tutulur; istemci kopsa da iptal edilmez
     return StreamingResponse(_follow(run, 0), media_type="application/x-ndjson", headers=_STREAM_HEADERS)
+
+
+def _son_sonuc_yolu():
+    from .strateji.nabiz import strateji_dir
+    return strateji_dir() / "son_analiz.json"
+
+
+def _son_sonucu_yaz(run_id: str, req: PredictionRequest, data: dict) -> None:
+    """Biten son tekli analizi diske yazar: kullanıcı sonuç gelmeden sayfadan ayrılsa ya da başka tarayıcıdan
+    baksa da pazara giriş ekranı bu sonucu bulur."""
+    try:
+        _son_sonuc_yolu().write_text(json.dumps({
+            "run_id": run_id, "bitis": datetime.now(timezone.utc).isoformat(), "urun_adi": req.product_name,
+            "birim_maliyet": float(req.unit_cost), "sonuc": data}, ensure_ascii=False))
+    except Exception:  # noqa: BLE001 — kayıt yapılamazsa analiz yine döner
+        logging.getLogger("talep-sim").warning("Son analiz diske yazılamadı", exc_info=True)
+
+
+@app.get("/api/runs/son")
+async def son_analiz() -> dict:
+    """Sunucuda tamamlanan son tekli ürün analizi (pazara giriş ekranı tarayıcıda kayıt bulamazsa kullanır)."""
+    p = _son_sonuc_yolu()
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="Henüz tamamlanmış bir tekli ürün analizi yok")
+    return json.loads(p.read_text())
 
 
 @app.get("/api/runs/{run_id}/events")
@@ -486,3 +519,8 @@ app.include_router(denetim_router)
 from .asistan.routes import router as asistan_router  # noqa: E402
 
 app.include_router(asistan_router)
+
+# Pazara giriş stratejisi (piyasa nabzı + ülke sıralaması)
+from .strateji.routes import router as strateji_router  # noqa: E402
+
+app.include_router(strateji_router)

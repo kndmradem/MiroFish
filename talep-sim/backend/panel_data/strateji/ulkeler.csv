@@ -1,0 +1,17 @@
+ulke,ad,bolge,para_birimi,eurostat,giris_kolayligi,giris_gerekce,giris_dogrulandi,veri_notu,dil,sehirler
+DE,Almanya,EU,EUR,DE,70,"AB-Türkiye gümrük birliği (sanayi ürünü giyimde gümrük vergisi yok), kara yoluyla 3-6 gün; AB'de 1 Tem 2026'dan beri 150 EUR altı B2C gönderide kalem başı 3 EUR vergi",hayir,,Almanca,Berlin
+NL,Hollanda,EU,EUR,NL,70,"AB-Türkiye gümrük birliği, Rotterdam üzerinden lojistik kolay; 150 EUR altı B2C gönderide kalem başı 3 EUR vergi",hayir,,Felemenkçe,Amsterdam
+FR,Fransa,EU,EUR,FR,65,AB-Türkiye gümrük birliği; Fransızca içerik gerekir; 150 EUR altı B2C gönderide kalem başı 3 EUR vergi,hayir,,Fransızca,Paris
+IT,İtalya,EU,EUR,IT,60,AB-Türkiye gümrük birliği; yerli üretici rekabeti yüksek; İtalyanca içerik gerekir,hayir,,İtalyanca,Milano
+ES,İspanya,EU,EUR,ES,60,AB-Türkiye gümrük birliği; İspanyolca içerik gerekir,hayir,,İspanyolca,Madrid
+PL,Polonya,EU,PLN,PL,60,AB-Türkiye gümrük birliği; kara yoluyla yakın; Lehçe içerik gerekir,hayir,,Lehçe,Varşova
+AT,Avusturya,EU,EUR,AT,70,AB-Türkiye gümrük birliği; Almanca içerik Almanya ile ortak,hayir,,Almanca,Viyana
+BE,Belçika,EU,EUR,BE,65,AB-Türkiye gümrük birliği; Fransızca/Felemenkçe içerik,hayir,,Fransızca;Felemenkçe,Brüksel
+AE,BAE,MENA,AED,,60,Gümrük vergisi var (oran doğrulanacak); Dubai lojistik merkezi; İngilizce/Arapça,hayir,Aylık enflasyon ve tüketici güveni için otomatik kaynak bağlı değil.,Arapça;İngilizce,Dubai;Abu Dabi
+SA,Suudi Arabistan,MENA,SAR,,50,Gümrük vergisi ve uygunluk belgesi şartları (doğrulanacak); Arapça içerik,hayir,Enflasyon ve giyim enflasyonu GASTAT bülteninden elle girilir (otomatik API yok). Resmi aylık tüketici güveni yayımlanmıyor.,Arapça,Riyad
+QA,Katar,MENA,QAR,,55,Gümrük vergisi var (doğrulanacak); küçük pazar,hayir,Aylık enflasyon ve tüketici güveni için otomatik kaynak bağlı değil.,Arapça;İngilizce,Doha
+KZ,Kazakistan,CIS,KZT,,50,Avrasya Ekonomik Birliği gümrük tarifesi (doğrulanacak); Rusça içerik,hayir,Enflasyon Ulusal İstatistik Bürosu duyurusundan elle girilir (otomatik API bağlı değil). Resmi aylık tüketici güveni bulunamadı.,Rusça;Kazakça,Almatı
+AZ,Azerbaycan,CIS,AZN,,55,Dil ve kültür yakınlığı; gümrük ve ödeme koşulları doğrulanacak,hayir,Enflasyon Devlet İstatistik Komitesi verisinden elle girilir (otomatik API yok). Resmi aylık tüketici güveni bulunamadı.,Azerbaycan Türkçesi,Bakü
+UZ,Özbekistan,CIS,UZS,,45,Lojistik uzun; gümrük koşulları doğrulanacak,hayir,Aylık enflasyon ve tüketici güveni için otomatik kaynak bağlı değil.,Özbekçe;Rusça,Taşkent
+US,ABD,US,USD,,35,Uzak lojistik; düşük değerli gönderi muafiyeti (de minimis) kaldırıldı (doğrulanacak); ek gümrük tarifeleri değişken,hayir,"Enflasyon ve giyim enflasyonu BLS'den, tüketici güveni Michigan Üniversitesi'nden otomatik gelir.",İngilizce,Chicago;Los Angeles;New York;Denver;Houston
+TR,Türkiye,TR,TRY,TR,90,"İç pazar: gümrük yok, lojistik kısa",hayir,,Türkçe,İstanbul;Ankara;İzmir;Gaziantep

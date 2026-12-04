@@ -55,17 +55,22 @@ def parse_brand_profile(raw: dict, name: str, has_notes: bool) -> BrandProfile:
     strengths_raw = raw.get("regional_strength") if isinstance(raw.get("regional_strength"), dict) else {}
     strengths = {r: int(_num(strengths_raw, r, 50, 0, 100)) for r in ALL_REGIONS}
 
+    from .metin import sizinti_temizle
+    positioning, s1 = sizinti_temizle(str(raw.get("positioning", "")))
+    typical, s2 = sizinti_temizle(str(raw.get("typical_customer", "")))
     warning = "Bu profil modelin genel bilgisinden üretildi; doğrulanmış veri değildir."
+    if s1 or s2:
+        warning += " Modelin cevabında başka dilde (ör. Çince) bozuk metin vardı; o kısım atıldı, alanı kontrol et."
     if not known or confidence == "low":
         warning += " Model bu markayı iyi tanımıyor olabilir; değerleri kontrol edip düzenle."
     return BrandProfile(
         name=name,
-        positioning=str(raw.get("positioning", ""))[:400],
+        positioning=positioning[:400],
         price_tier=tier,
         price_multiple=round(_num(raw, "price_multiple", 2.7, lo, hi), 2),
         price_sensitivity=round(_num(raw, "price_sensitivity", 0.5, 0, 1), 2),
         brand_pull=int(_num(raw, "brand_pull", 50, 0, 100)),
-        typical_customer=str(raw.get("typical_customer", ""))[:300],
+        typical_customer=typical[:300],
         margin_norm_pct=round(_num(raw, "margin_norm_pct", 55, 10, 95), 1),
         regional_strength=strengths,
         known_brand=known,

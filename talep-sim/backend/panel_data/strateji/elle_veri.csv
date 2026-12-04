@@ -1,0 +1,6 @@
+ulke,gosterge,deger,donem,kaynak_adi,kaynak_url,yayin_tarihi,not
+TR,enflasyon,29.77,2026-10,"TÜİK (Milliyet haberi)",https://www.milliyet.com.tr/ekonomi/enflasyon-29-77-oldu-7693778,2026-11-04,"Yıllık TÜFE. EVDS anahtarı girilince otomatik gelecek."
+SA,enflasyon,1.7,2026-10,"GASTAT (Suudi İstatistik Kurumu) TÜFE bülteni",https://www.stats.gov.sa/documents/20117/2435267/CPI-Oct+2026-EN.pdf/c2c30be0-d6cf-76df-a421-e9628787ca0b?t=1794389377646,2026-11-11,"Yıllık TÜFE. Yayın tarihi PDF bağlantısından çıkarıldı."
+SA,enflasyon_giyim,-0.2,2026-10,"GASTAT (Suudi İstatistik Kurumu) TÜFE bülteni",https://www.stats.gov.sa/documents/20117/2435267/CPI-Oct+2026-EN.pdf/c2c30be0-d6cf-76df-a421-e9628787ca0b?t=1794389377646,2026-11-11,"Giyim ve ayakkabı grubu, yıllık"
+KZ,enflasyon,9.2,2026-11,"Kazakistan Ulusal İstatistik Bürosu (Kazakhstan Today haberi)",https://www.kt.kz/eng/economy/kazakhstan_s_annual_inflation_holds_at_9_2_prices_fall_1378005047.html,2026-12-01,"Yıllık TÜFE"
+AZ,enflasyon,5.5,2026-09,"Azerbaycan Devlet İstatistik Komitesi (Trend haberi)",https://www.trend.az/business/4233786.html,2026-10-12,"Yıllık TÜFE (12 aylık). Gıda dışı ürünler yıllık %3,6. Ekim için yıllık değer yayımlanmadı, yalnızca 10 aylık ortalama (%5,6)."
