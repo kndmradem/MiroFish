@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Calculator, ChevronDown, Globe2, Sparkles, ImageIcon, LayoutDashboard, Loader2, Megaphone, ShieldCheck, Tag, TrendingUp } from "lucide-react";
 
@@ -93,10 +93,12 @@ export default function Dashboard() {
     onRun: (_id, startedMs) => setProgress((prev) => (prev ? { ...prev, startedAt: startedMs } : prev)),
   });
 
+  const yenidenBaglanti = useRef(false);
   // Sayfa yenilense de sunucuda süren koşuya yeniden bağlan
   useEffect(() => {
     const id = savedRun();
     if (!id) return;
+    yenidenBaglanti.current = true;
     setLoading(true);
     setProgress(initialProgress([], "Önceki koşuya yeniden bağlanılıyor…"));
     resumeRun(id, handlers([]))
@@ -111,8 +113,14 @@ export default function Dashboard() {
 
   // Pazara giriş ekranı son analizi kullanır
   // Yalnızca yeni sonuç gelince kaydet: sonradan değiştirilen maliyet eski sonuca karışmasın
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (result) sonAnaliziKaydet(result, productName, unitCost); }, [result]);
+  // Yeniden bağlanılan koşuda formdaki ad/maliyet o koşunun değeri değil (varsayılanlar): o zaman tarayıcıya yazılmaz,
+  // pazara giriş ekranı koşunun gerçek ad ve maliyetini sunucudaki kayıttan (GET /api/runs/son) alır.
+  useEffect(() => {
+    if (!result) return;
+    if (yenidenBaglanti.current) { yenidenBaglanti.current = false; return; }
+    sonAnaliziKaydet(result, productName, unitCost);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result]);
 
   // Asistan: ekrandaki sonucu okur; "ekrana git" isteğinde bölgeyi seçip ilgili sekmeyi açar ve bölüme kaydırır
   useAsistanBaglam({ tur: "tekli", sonuc: result ?? undefined });
